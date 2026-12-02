@@ -1,5 +1,5 @@
 // npm run valuelevels:check — src/utils/valueLevels.js
-import { companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, isFinancialFacts, ownRange, shareAbove, VALUE, OWN } from '../src/utils/valueLevels.js'
+import { companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, isFinancialFacts, ownRange, shareAbove, peerRow, peerRange, VALUE, OWN, PEER } from '../src/utils/valueLevels.js'
 let pass = 0, fail = 0
 const ok = (name, cond) => { if (cond) pass++; else { fail++; console.log('FAIL', name) } }
 const close = (a, b) => Math.abs(a - b) < 1e-9
@@ -113,6 +113,23 @@ ok('each past report is restated for splits after its own filing', sp.history.ma
 // Banks and insurers range on book value.
 const bo = ownRange(bf, hb)
 ok('a bank ranges on price-to-book', bo && bo.metric === 'book' && close(bo.base, 40) && bo.levels[0].label.endsWith('× book') && close(bo.sorted.at(-1), 60 / 35))
+
+
+// --- Against its group ---
+ok('a company\'s peer row carries both multiples', (() => { const r = peerRow({ ...f, splitsChecked: true }, 50); return r && r.kind === 'company' && close(r.pfcf, 10) && close(r.pb, 1.25) && r.fcf_negative === false && r.fiscal_end === '2025-12-31' })())
+ok('a cash burner has no cash-flow multiple and is marked', (() => { const r = peerRow({ ...f, fcf: -10 }, 50); return r && r.pfcf === null && r.fcf_negative === true && close(r.pb, 1.25) })())
+ok('a bank\'s peer row has book only', (() => { const r = peerRow(bf, 40); return r && r.kind === 'financial' && r.pfcf === null && close(r.pb, 1) && r.fcf_negative === false })())
+ok('no row without a checked split history, a close or a known record', peerRow({ ...f, splitsChecked: false }, 50) === null && peerRow(f, null) === null && peerRow({ known: false }, 50) === null)
+const grp = [8, 10, 12, 14, 16, 18, 20, 22, 24].map((m, i) => ({ ticker: `P${i}`, kind: 'company', pfcf: m, pb: m / 5, fcf_negative: false }))
+const withSelf = [...grp, { ticker: 'SELF', kind: 'company', pfcf: 500, pb: 9 }, { ticker: 'BURN', kind: 'company', pfcf: null, pb: 2, fcf_negative: true }, { ticker: 'BANK', kind: 'financial', pfcf: null, pb: 1.1 }]
+const pr = peerRange(withSelf, { ticker: 'SELF', metric: 'cf', base: 5 })
+ok('group range leaves the stock itself and other kinds out', pr && pr.n === 9 && pr.none === 1 && pr.sorted.at(-1) === 24)
+ok('lower quarter / typical / upper quarter', pr.low === 12 && pr.mid === 16 && pr.high === 20 && PEER.lo === 0.25 && PEER.hi === 0.75)
+ok('group multiples priced on the stock\'s own figure', pr.levels.map((l) => l.key).join() === 'peerHigh,peerMid,peerLow' && close(pr.levels[1].price, 80) && pr.levels[1].label === 'Group typical 16× cash flow')
+ok('rank within the group', shareAbove(pr, 9) > 0.85 && shareAbove(pr, 30) === 0)
+ok('under 6 peers with a multiple → nothing shown', peerRange(withSelf.slice(0, 5), { ticker: 'SELF', metric: 'cf', base: 5 }) === null && peerRange([], { ticker: 'SELF', metric: 'cf', base: 5 }) === null && peerRange(withSelf, { ticker: 'SELF', metric: 'book', base: 40 }) === null)
+const banks = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5].map((m, i) => ({ ticker: `B${i}`, kind: 'financial', pfcf: null, pb: m }))
+ok('banks compare on price-to-book', (() => { const b = peerRange(banks, { ticker: 'B9', metric: 'book', base: 40 }); return b && b.n === 7 && b.mid === 1.1 && close(b.levels[1].price, 44) && b.levels[1].label === 'Group typical 1.1× book' })())
 
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

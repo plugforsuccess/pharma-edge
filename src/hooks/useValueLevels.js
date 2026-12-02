@@ -39,3 +39,26 @@ export function useValueLevels(ticker) {
   }, [ticker])
   return f
 }
+
+// The ticker's industry group and that group's rows from value_peers (nightly,
+// scripts/value-peers.mjs), for the card's "Against its group" section.
+//   undefined loading · null no row, no group, or rows older than 10 days ·
+//   { grp, asOf, rows: [{ ticker, kind, pfcf, pb, fcf_negative }] }
+const PEERS_MAX_AGE_MS = 10 * 86400e3
+export function useValuePeers(ticker) {
+  const [peers, setPeers] = useState(undefined)
+  useEffect(() => {
+    let cancelled = false
+    setPeers(undefined)
+    if (!ticker) { setPeers(null); return undefined }
+    supabase.from('value_peers').select('grp, as_of').eq('ticker', ticker).maybeSingle().then(({ data: own, error }) => {
+      if (cancelled) return
+      if (error || !own?.grp || Date.now() - Date.parse(`${own.as_of}T12:00:00Z`) > PEERS_MAX_AGE_MS) { setPeers(null); return }
+      supabase.from('value_peers').select('ticker, kind, pfcf, pb, fcf_negative').eq('grp', own.grp).then(({ data: rows, error: e2 }) => {
+        if (!cancelled) setPeers(e2 || !rows?.length ? null : { grp: own.grp, asOf: own.as_of, rows })
+      })
+    })
+    return () => { cancelled = true }
+  }, [ticker])
+  return peers
+}

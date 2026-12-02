@@ -26,8 +26,8 @@ import { useAdvanced } from '../hooks/useAdvanced'
 import { placePins, measure as measurePins, fibLevels, autoSwing, stepPin } from '../utils/chartTools'
 import { leaderSeries } from '../utils/leaders'
 import ValueLevels from '../components/ValueLevels'
-import { useValueLevels } from '../hooks/useValueLevels'
-import { valueLevels, yearLow, ownRange } from '../utils/valueLevels'
+import { useValueLevels, useValuePeers } from '../hooks/useValueLevels'
+import { valueLevels, valueRatios, yearLow, ownRange, peerRange } from '../utils/valueLevels'
 
 const SUITE = FEATURES.signalSuite
 // Panes that only belong to the signal suite / buy-zone rule.
@@ -257,7 +257,18 @@ export default function LeapsEntry() {
   // The stock against its own past 5 years, from the fetched daily bars (not the live-ticking
   // copy), so the range and its lines hold still through the session.
   const ownR = useMemo(() => ownRange(fundamentals, data?.bars ?? null), [fundamentals, data])
-  const valueLines = useMemo(() => [...valueLevels(fundamentals, { low: low52?.price ?? null }), ...(ownR?.levels ?? [])], [fundamentals, low52?.price, ownR])
+  // The stock against its industry group (value_peers, nightly): the group's multiples priced
+  // on this stock's own per-share figure. Only the group's typical multiple draws on the chart.
+  const peerData = useValuePeers(ticker.startsWith('^') ? null : ticker)
+  const peerR = useMemo(() => {
+    if (!peerData || !fundamentals?.known) return null
+    const metric = fundamentals.kind === 'financial' ? 'book' : 'cf'
+    const r = valueRatios(fundamentals)
+    const range = peerRange(peerData.rows, { ticker, metric, base: metric === 'cf' ? r.fps : r.bvps })
+    return range ? { ...range, grp: peerData.grp, asOf: peerData.asOf } : null
+  }, [peerData, fundamentals, ticker])
+  const valueLines = useMemo(() => [...valueLevels(fundamentals, { low: low52?.price ?? null }), ...(ownR?.levels ?? []), ...(peerR?.levels ?? []).filter((l) => l.key === 'peerMid' && l.price > 0)],
+    [fundamentals, low52?.price, ownR, peerR])
   const togglePane = (k) => {
     const next = panes.includes(k) ? panes.filter((x) => x !== k) : [...panes, k]
     setPanes(next)
@@ -533,7 +544,7 @@ export default function LeapsEntry() {
               ? <LoserPanel row={riskRows[ticker]} bars={bars} owner={!!profile?.is_admin} />
               : <LeaderPanel traits={leaderNow} close={bars[bars.length - 1]?.c} asOf={bars[bars.length - 1]?.t} spyLoading={spyBars === null} advanced={advanced} quality={quality} />)}
             {!isIndex && !scanned && riskRows?.[ticker] && <RiskFactList row={riskRows[ticker]} />}
-            {!isIndex && <ValueLevels f={fundamentals} close={bars[bars.length - 1]?.c ?? null} low={low52} own={ownR} />}
+            {!isIndex && <ValueLevels f={fundamentals} close={bars[bars.length - 1]?.c ?? null} low={low52} own={ownR} peers={peerR} />}
             {!isIndex && !SUITE && <MilestoneLedger ticker={ticker} compact cashLine={cashLine(riskRows?.[ticker] ?? null)} />}
             {SUITE && <StatusPanel s={s} model={model} params={params} suite={suite} dailySuite={dailySuite} confirmDays={confirmDays} tfLabel={SUITE_TIMEFRAMES[suiteTf].label.toLowerCase()} conf={conf} pool={pool} trend={trend} metrics={data?.metrics ?? null} />}
             {SUITE && <SuitePanel pack={suitePack} failed={suiteData?.error && suiteData.tf === suiteTf} tf={suiteTf} holdings={holdings} onJump={jumpPeriod} onOpenPane={setExpanded}
@@ -665,7 +676,7 @@ export default function LeapsEntry() {
                 {rejections && <Key className="text-rose-300" glyph="—">Ceiling: rejected from below</Key>}
                 {rejections && <Key className="text-green-400" glyph="—">Floor: rejected from above</Key>}
                 {valueOn && !isIndex && <Key className="text-amber-300" glyph="┄">Value level: cash flow, book value, 52-week low</Key>}
-                {valueOn && !isIndex && ownR && <Key className="text-amber-200" glyph="┈">Own: its multiple's past 5-year range</Key>}
+                {valueOn && !isIndex && (ownR || peerR) && <Key className="text-amber-200" glyph="┈">Own / Group: its multiple's past range, its group's typical</Key>}
                 <Key className="text-rose-300" glyph="●">Death cross</Key>
                 {SUITE && !periodMode && <Key glyph={<span className="inline-block w-3 h-2.5 rounded-sm bg-green-400/15 align-middle" />}>Buy zone</Key>}
                 {shownLayers.includes('hardening') && <Key className="text-amber-300" glyph="▲">Hardening bull</Key>}
