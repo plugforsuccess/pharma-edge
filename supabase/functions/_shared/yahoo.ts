@@ -84,12 +84,13 @@ export async function yahooChart(symbol: string, range: string, interval: string
   throw new YahooError(`yahoo bars ${symbol}: ${last}`)
 }
 
-// Stock splits over the past 5 years (/v8 chart, events=split) →
+// Stock splits over the past 10 years (/v8 chart, events=split; 10 so every
+// annual report behind 5 years of prices is covered) →
 // [{ date: 'YYYY-MM-DD', ratio }], ratio = new shares per old share (a
 // 5-for-1 split is 5). Used by value-levels to restate a share count the
 // latest annual report gave before a split.
 export async function yahooSplits(symbol: string): Promise<Array<{ date: string; ratio: number }>> {
-  const path = `/v8/finance/chart/${encodeURIComponent(symbol)}?range=5y&interval=1mo&events=split`
+  const path = `/v8/finance/chart/${encodeURIComponent(symbol)}?range=10y&interval=3mo&events=split`
   let last = 'no response'
   for (const host of HOSTS) {
     try {

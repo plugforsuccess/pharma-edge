@@ -223,11 +223,14 @@ export function valueChecks(f, p = VALUE) {
 // multiples make on today's figure. bars: daily [{ t: 'YYYY-MM-DD', c }], split-
 // adjusted like the share counts (applySplits). Days with a negative or missing
 // figure have no multiple (`blank` = their share). null when under a year of
-// days has one or today's figure isn't positive.
+// days has one, today's figure isn't positive, or the split history couldn't
+// be checked (`splitsChecked === false`): an old report's share count on the
+// wrong basis would put a 5× error into every multiple of its year (seen on
+// the probe: NOW's pre-split reports read $10.68 a share against $2.63 after).
 //   → { metric: 'cf' | 'book', base, low, mid, high, days, since, blank,
 //       sorted, levels: [{ key, label, price, mult }] }
 export function ownRange(f, bars, p = OWN) {
-  if (!f?.known || !f.history?.length || !bars?.length) return null
+  if (!f?.known || !f.history?.length || !bars?.length || f.splitsChecked === false) return null
   const metric = f.kind === 'financial' ? 'book' : 'cf'
   const r = valueRatios(f)
   const base = metric === 'cf' ? r.fps : r.bvps

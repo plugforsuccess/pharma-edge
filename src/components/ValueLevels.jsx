@@ -187,6 +187,7 @@ export default function ValueLevels({ f, close, low, own = null }) {
       <p className="px-5 py-3 border-t border-hairline text-[11px] text-muted">
         {f?.known ? `From the annual report filed ${dayLabel(f.filed)} and past prices. ` : 'From past prices. '}
         {f?.splitFactor ? 'Share count restated for a split since the report. ' : ''}
+        {f?.known && f.splitsChecked === false ? 'Split history couldn\'t be checked: if the stock has split since the report, the per-share levels are off. ' : ''}
         General information, the same for every subscriber. Not a forecast: a stock can fall through every level.
       </p>
     </section>

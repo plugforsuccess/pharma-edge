@@ -101,6 +101,7 @@ ok('low / typical / high are the 5th / 50th / 95th percentile', close(own.low, 1
 ok('levels price each multiple on today\'s figure, highest first', own.levels.map((l) => l.key).join() === 'ownHigh,ownMid,ownLow' && close(own.levels[0].price, 100) && close(own.levels[2].price, 60) && own.levels[2].label === 'Own low 12× cash flow')
 ok('share of days above a multiple', shareAbove(own, 11) === 1 && shareAbove(own, 20) === 0 && shareAbove(own, 16) > 0.3 && shareAbove(own, 16) < 0.8 && shareAbove(null, 16) === null)
 ok('under a year of days → nothing shown', ownRange(f, hb.slice(0, 200)) === null && ownRange(f, []) === null && ownRange({ known: false }, hb) === null)
+ok('split history unchecked → no own range (an old share count could be on the wrong basis)', ownRange({ ...f, splitsChecked: false }, hb) === null && ownRange({ ...f, splitsChecked: true }, hb) !== null)
 // A cash-burning year has no multiple on its days; they count as blank, not as zero.
 const burnYear = { ...f, history: f.history.map((h, i) => (i === 1 ? { ...h, fcf: -50 } : h)) }
 const ob = ownRange(burnYear, hb)

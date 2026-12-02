@@ -15,7 +15,7 @@ const px = (x) => (x == null ? '—' : `$${x.toFixed(2)}`)
 const ciks = await cikMap()
 
 async function splitsOf(tk) {
-  const { body, error } = await yahooJson(`/v8/finance/chart/${encodeURIComponent(tk.replace(/\./g, '-'))}?range=5y&interval=1mo&events=split`)
+  const { body, error } = await yahooJson(`/v8/finance/chart/${encodeURIComponent(tk.replace(/\./g, '-'))}?range=10y&interval=3mo&events=split`)
   if (!body) throw new Error(error ?? 'no answer')
   const ev = body?.chart?.result?.[0]?.events?.splits ?? {}
   return Object.values(ev).map((s) => ({ date: new Date(s.date * 1000).toISOString().slice(0, 10), ratio: s.numerator / s.denominator })).filter((s) => s.ratio > 0)
@@ -35,7 +35,7 @@ for (const tk of tickers) {
   let splits = null
   try { splits = await splitsOf(tk) } catch (e) { console.log(`  splits: ${e.message}`) }
   console.log(`  ${facts.entityName} · ${f.kind} · fiscal year to ${f.end}, filed ${f.filed} · shares ${f.shares == null ? '—' : (f.shares / 1e6).toFixed(1) + 'M'} (filed ${f.sharesFiled ?? '—'})`)
-  console.log(`  splits (5y): ${splits == null ? 'unavailable' : splits.length ? splits.map((s) => `${s.date} ×${s.ratio}`).join(', ') : 'none'}`)
+  console.log(`  splits (10y): ${splits == null ? 'unavailable' : splits.length ? splits.map((s) => `${s.date} ×${s.ratio}`).join(', ') : 'none'}`)
   f = applySplits(f, splits ?? [])
   if (f.splitFactor) console.log(`  share count restated ×${f.splitFactor} → ${(f.shares / 1e6).toFixed(1)}M`)
   console.log(`  FCF ${usd(f.fcf)} · stock pay ${usd(f.sbc)} · FCF after pay ${usd(f.fcfAfterPay)} · net income ${usd(f.netIncome)} · equity ${usd(f.equity)} · debt ${usd(f.debt)}`)
