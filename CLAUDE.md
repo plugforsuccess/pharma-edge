@@ -2484,11 +2484,6 @@ with `ldp/README.md`. Tests: `python -m pytest -q ldp` (CI:
 ## Automated Jobs Schedule
 
 ```
-8:00am ET  — send-catalyst-alerts.yml
-             Checks all active signals
-             Sends 14d / 7d / 1d expiry-approaching alerts
-             Sends outcome reminders (day after expiry)
-
 8:30am ET  — anchor-signals.yml
              Fetches signals without GitHub SHA
              Writes hash file to pharma-edge-public-record
@@ -2522,6 +2517,22 @@ Saturday   — replay-universe.yml (14:17 UTC)
 Periodic   — snapshot-gex.yml
              Refreshes gex_snapshots cache for the curated tickers
 ```
+
+**Workflows removed 2026-12-02** (owner: "Delete the obvious ones"; scripts,
+edge functions and docs kept — only the `.github/workflows/*.yml` files went,
+so older notes in this file that name them describe history). The eight
+GitHub had already disabled since August, for the hidden spread bot,
+leaderboard and retired biotech alerts: `bot-daily-report`,
+`bot-evaluate-exits`, `bot-evaluate-multileg-exits`, `bot-scan-strategies`,
+`leaderboard-snapshot`, `send-catalyst-alerts`, `trigger-eval`,
+`worker-health`. And nineteen finished research runners: `combo-traits`,
+`emerging`, `extended-earnings`, `fade-test`, `insider-test`,
+`leader-extension`, `leader-fix-test`, `leader-portfolio-test`,
+`leader-quality-test`, `leader-stock-test`, `leader-timing`, `magnitude-test`,
+`momentum-now`, `preearnings-runup`, `sec-probe`, `swing-test`, `top-forming`,
+`weakness-test`, `winner-traits` — run a script by hand (`node scripts/….mjs`)
+or restore its workflow from git history to repeat a study. `anchor-signals`
+(the public hash record) was left in place, disabled; the owner hasn't decided.
 
 All jobs use `workflow_dispatch` for manual triggering during
 development. Always test with manual trigger before relying on the cron
