@@ -14,6 +14,7 @@
 //   valueLevels(f, { close, low })    the lines
 //   valueRatios(f, close)             per-share figures and price multiples
 //   valueChecks(f)                    the health checks (data only; the card writes the words)
+//   ownRange(f, bars)                 the stock against its own past 5 years (below)
 
 export const VALUE = Object.freeze({
   multiples: [15, 10],      // price lines at 15× and 10× free cash flow per share
@@ -24,6 +25,14 @@ export const VALUE = Object.freeze({
   positiveYearsMin: 3,      // free cash flow positive in 3 of the last (up to) 4 years
   lowBars: 252,             // trading days in the 52-week low
 })
+// Against its own history (owner, 2026-12-02: "industry sector standard to see
+// how far variances are known to stretch" → the stock's own range first, the
+// sector comparison later): one fixed 15× fits no industry, so the card also
+// shows where this stock's own multiple has sat. Low / high end = the 5th /
+// 95th percentile of daily multiples ("9 days in 10 sat between them" — the
+// raw extremes are a single day, and a thin-cash-flow year makes the top one
+// meaningless); at least a year of days with a multiple, else nothing is shown.
+export const OWN = Object.freeze({ lo: 0.05, hi: 0.95, minDays: 252, reports: 7 })
 
 const DAY = 86400e3
 // The SEC readers below mirror quality.js (same tags, same point-in-time rules)
@@ -78,9 +87,23 @@ const FINANCIAL_TAGS = ['Deposits', 'InterestExpenseDeposits', 'PremiumsEarnedNe
 const has = (facts, tag) => (facts?.facts?.['us-gaap']?.[tag]?.units?.USD?.length ?? 0) > 0
 export const isFinancialFacts = (facts) => FINANCIAL_TAGS.some((t) => has(facts, t))
 const near = (rows, end) => rows.find((r) => Math.abs(Date.parse(r.end) - Date.parse(end)) <= 7 * DAY)
+// The day each fiscal year's annual report first reached the SEC (annualSeries
+// keeps the latest filing of a period, which may be a later restatement).
+function firstFiledByEnd(facts, tags, unit, asOf) {
+  const out = new Map()
+  for (const f of factsFor(facts, tags, unit)) {
+    if (!isAnnualForm(f.form) || !f.start || !f.end || !f.filed || f.filed > asOf) continue
+    const days = (Date.parse(f.end) - Date.parse(f.start)) / DAY
+    if (days < 330 || days > 400) continue
+    if (!out.has(f.end) || f.filed < out.get(f.end)) out.set(f.end, f.filed)
+  }
+  return out
+}
 
 // → { known, kind: 'company' | 'financial', end, filed, shares, sharesFiled, fcf, sbc,
-//     fcfAfterPay, netIncome, equity, debt, years: [{ end, fcf }] oldest first (≤ 4) }
+//     fcfAfterPay, netIncome, equity, debt, years: [{ end, fcf }] oldest first (≤ 4),
+//     history: [{ end, from, fcf, equity, shares, sharesFiled }] oldest first (≤ 7) —
+//     one row per annual report, `from` = the day it was first filed (ownRange) }
 // from annual reports filed on or before asOf. Everything is as of the latest
 // fiscal year end, so the card can name one date.
 export function companyFundamentals(facts, asOf) {
@@ -91,7 +114,9 @@ export function companyFundamentals(facts, asOf) {
   const last = ocfS[ocfS.length - 1]
   const end = last.end
   // Shares for this fiscal year only — an older count would misprice every level.
-  const sh = near(annualSeries(facts, TAGS.shares, 'shares', asOf), end)
+  const shS = annualSeries(facts, TAGS.shares, 'shares', asOf)
+  const sh = near(shS, end)
+  const firsts = firstFiledByEnd(facts, TAGS.ocf, 'USD', asOf)
   const sbc = near(annualSeries(facts, T.sbc, 'USD', asOf), end)?.val ?? null
   const fcf = fcfOf(last)
   const debt = instantAt(facts, TAGS.debtTotal, 'USD', end, asOf)
@@ -106,6 +131,10 @@ export function companyFundamentals(facts, asOf) {
     equity: instantAt(facts, T.equity, 'USD', end, asOf),
     debt,
     years: ocfS.slice(-4).map((o) => ({ end: o.end, fcf: fcfOf(o) })),
+    history: ocfS.slice(-OWN.reports).map((o) => {
+      const s = near(shS, o.end)
+      return { end: o.end, from: firsts.get(o.end) ?? o.filed, fcf: fcfOf(o), equity: instantAt(facts, T.equity, 'USD', o.end, asOf), shares: s?.val > 0 ? s.val : null, sharesFiled: s?.filed ?? null }
+    }),
   }
 }
 
@@ -113,10 +142,19 @@ export function companyFundamentals(facts, asOf) {
 // (reports filed after a split already restate it). splits: [{ date, ratio }],
 // ratio = new shares per old share (a 5-for-1 split is 5).
 export function applySplits(f, splits) {
-  if (!f?.known || !(f.shares > 0)) return f
-  const since = f.sharesFiled ?? f.filed
-  const factor = (splits ?? []).reduce((a, s) => (s.date > since && s.ratio > 0 ? a * s.ratio : a), 1)
-  return factor === 1 ? f : { ...f, shares: f.shares * factor, splitFactor: factor }
+  if (!f?.known) return f
+  const factorSince = (since) => (splits ?? []).reduce((a, s) => (s.date > since && s.ratio > 0 ? a * s.ratio : a), 1)
+  const factor = f.shares > 0 ? factorSince(f.sharesFiled ?? f.filed) : 1
+  // Each past report's count is on the share basis of the day it was filed.
+  let changed = factor !== 1
+  const history = (f.history ?? []).map((h) => {
+    const k = h.shares > 0 ? factorSince(h.sharesFiled ?? h.from) : 1
+    if (k === 1) return h
+    changed = true
+    return { ...h, shares: h.shares * k }
+  })
+  if (!changed) return f
+  return { ...f, ...(factor !== 1 ? { shares: f.shares * factor, splitFactor: factor } : {}), ...(f.history ? { history } : {}) }
 }
 
 // The lowest low of the last 252 daily bars → { price, t } (null without bars).
@@ -177,4 +215,47 @@ export function valueChecks(f, p = VALUE) {
     { key: 'debt', ok: f.equity == null ? null : f.equity > 0 && de < p.debtToEquityMax, ratio: de, negativeEquity: f.equity != null && f.equity <= 0 },
     { key: 'backing', ok: f.netIncome == null ? null : f.netIncome > 0 && backing >= p.cashPerProfitMin, ratio: backing, netIncome: f.netIncome },
   ]
+}
+
+// The stock against its own past: each day's close over the per-share figure in
+// the annual report on file that day (free cash flow for companies, book value
+// for banks and insurers) → where the multiple has sat, and the prices those
+// multiples make on today's figure. bars: daily [{ t: 'YYYY-MM-DD', c }], split-
+// adjusted like the share counts (applySplits). Days with a negative or missing
+// figure have no multiple (`blank` = their share). null when under a year of
+// days has one or today's figure isn't positive.
+//   → { metric: 'cf' | 'book', base, low, mid, high, days, since, blank,
+//       sorted, levels: [{ key, label, price, mult }] }
+export function ownRange(f, bars, p = OWN) {
+  if (!f?.known || !f.history?.length || !bars?.length) return null
+  const metric = f.kind === 'financial' ? 'book' : 'cf'
+  const r = valueRatios(f)
+  const base = metric === 'cf' ? r.fps : r.bvps
+  if (!(base > 0)) return null
+  const steps = f.history.filter((h) => h.from).map((h) => ({ from: h.from, per: perShare(metric === 'cf' ? h.fcf : h.equity, h) })).sort((a, b) => a.from.localeCompare(b.from))
+  const mults = []
+  let covered = 0, k = -1, since = null
+  for (const b of bars) {
+    const t = String(b.t)
+    while (k + 1 < steps.length && steps[k + 1].from <= t) k++
+    if (k < 0 || !(b.c > 0)) continue
+    covered++
+    since ??= t
+    if (steps[k].per > 0) mults.push(b.c / steps[k].per)
+  }
+  if (mults.length < p.minDays) return null
+  const sorted = mults.sort((a, b) => a - b)
+  const at = (q) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))]
+  const low = at(p.lo), mid = at(0.5), high = at(p.hi)
+  const word = metric === 'cf' ? 'cash flow' : 'book'
+  const mk = (key, name, m) => ({ key, label: `Own ${name} ${m >= 10 ? m.toFixed(0) : m.toFixed(1)}× ${word}`, price: m * base, mult: m })
+  return { metric, base, low, mid, high, days: sorted.length, since, blank: covered ? 1 - sorted.length / covered : 0, sorted,
+    levels: [mk('ownHigh', 'high', high), mk('ownMid', 'typical', mid), mk('ownLow', 'low', low)] }
+}
+// Share of those days whose multiple was above m ("lower than 78% of days").
+export function shareAbove(range, m) {
+  if (!range?.sorted?.length || !(m > 0)) return null
+  let lo = 0, hi = range.sorted.length
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (range.sorted[mid] <= m) lo = mid + 1; else hi = mid }
+  return 1 - lo / range.sorted.length
 }

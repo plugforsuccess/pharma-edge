@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { Check, Minus, X } from 'lucide-react'
-import { VALUE, valueLevels, valueRatios, valueChecks } from '../utils/valueLevels'
+import { VALUE, valueLevels, valueRatios, valueChecks, shareAbove } from '../utils/valueLevels'
 
 // The entry chart's Value levels card (owner, 2026-12-02: "I need to know what
 // these fundamental levels for every stock"): the prices a company's own
@@ -12,6 +12,11 @@ import { VALUE, valueLevels, valueRatios, valueChecks } from '../utils/valueLeve
 //   f      useValueLevels(ticker): undefined loading · null failed ·
 //          { known: false, why } · companyFundamentals
 //   close  the last close      low  yearLow(bars) → { price, t }
+//   own    ownRange(f, bars): the stock against its own past 5 years (owner,
+//          2026-12-02: "how far variances are known to stretch") — today's
+//          multiple, where it ranks among those days, and the low / typical /
+//          high multiple priced on today's figure. A fixed 15× fits no
+//          industry; this is the stock's own yardstick. null = not shown.
 
 const money = (x) => (x == null ? '—' : `$${Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
 function big(x) {
@@ -56,7 +61,49 @@ const WHY = {
   'no annual report': 'No annual report is on file yet, so only the 52-week low is shown.',
 }
 
-export default function ValueLevels({ f, close, low }) {
+const monthLabel = (t) => (t ? new Date(`${t}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '')
+const times = (m) => `${m >= 10 ? m.toFixed(0) : m.toFixed(1)}×`
+
+// "Against its own history": today's multiple and its rank, then the three range rows.
+function OwnRange({ own, r, close }) {
+  const word = own.metric === 'cf' ? 'cash flow' : 'book'
+  const today = own.metric === 'cf' ? r.pfcf : r.pb
+  const above = shareAbove(own, today)
+  const rank = above == null ? null : above >= 0.5 ? `lower than ${Math.round(above * 100)}% of days` : `higher than ${Math.round((1 - above) * 100)}% of days`
+  const names = { ownHigh: 'High end', ownMid: 'Typical', ownLow: 'Low end' }
+  return (
+    <>
+      <div className="px-5 pt-3 pb-1 border-t border-hairline text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">Against its own history · since {monthLabel(own.since)}</div>
+      <ul className="divide-y divide-hairline">
+        <li className="px-5 py-3 flex items-center gap-3 min-h-[56px]">
+          <span className="flex-1 min-w-0 text-sm text-fg">Today</span>
+          <span className="text-right shrink-0">
+            <span className="block text-sm font-mono-tab text-fg whitespace-nowrap">{today == null ? '—' : `${times(today)} ${word}`}</span>
+            {rank && <span className="block text-[11px] text-amber-300 whitespace-nowrap">{rank}</span>}
+          </span>
+        </li>
+        {own.levels.map((l) => (
+          <li key={l.key} className="px-5 py-3 flex items-center gap-3 min-h-[56px]">
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm text-fg">{names[l.key]}</span>
+              <span className="block text-[11px] text-muted">{times(l.mult)} {word}</span>
+            </span>
+            <span className="text-right shrink-0">
+              <span className="block text-sm font-mono-tab text-fg whitespace-nowrap">{money(l.price)}</span>
+              <span className="block text-[11px] text-muted whitespace-nowrap">{gapText(close > 0 ? close / l.price - 1 : null)}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="px-5 py-3 border-t border-hairline text-xs text-subtle">
+        9 days in 10 sat between the low and high end. Each day is priced against the annual report on file that day.
+        {own.blank >= 0.05 ? ` ${Math.round(own.blank * 100)}% of days had no multiple (${own.metric === 'cf' ? 'cash flow' : 'book value'} negative or missing).` : ''}
+      </p>
+    </>
+  )
+}
+
+export default function ValueLevels({ f, close, low, own = null }) {
   const levels = valueLevels(f, { close, low: low?.price ?? null })
   const r = valueRatios(f, close)
   const checks = valueChecks(f)
@@ -113,6 +160,7 @@ export default function ValueLevels({ f, close, low }) {
           {r.fpsAfterPay > 0 ? <>: {VALUE.multiples.map((m) => `${m}× = ${money(r.fpsAfterPay * m)}`).join(' · ')}.</> : ', so nothing is left for a cash-flow level.'}
         </p>
       )}
+      {own && <OwnRange own={own} r={r} close={close} />}
       {checks.length > 0 && (
         <>
           <div className="px-5 pt-3 pb-1 border-t border-hairline text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">Company checks</div>

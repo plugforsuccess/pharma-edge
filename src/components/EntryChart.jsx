@@ -220,6 +220,8 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
   // passed in as `valueLevels`: [{ key, label, price }]). Gold dashed lines across the whole
   // chart (the 52-week low dotted), labelled at the right end like the rejection levels; a
   // level outside the price scale simply isn't in view — the Value levels card lists them all.
+  // The stock's own 5-year range (keys own…: low / typical / high multiple on today's figure)
+  // draws fainter and finely dashed, so the two sets read apart.
   const valRef = useRef(null)
   const drawValue = () => {
     const r = valRef.current
@@ -227,7 +229,10 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
     const lv = valueLevels ?? []
     r.prim.setLevels(lv.length ? {
       from: null, font: r.font, labelBg: alpha(r.t.bg, 0.85),
-      levels: lv.map((l) => ({ price: l.price, kind: 'value', color: alpha(r.t.gold, 0.7), labelColor: r.t.gold, dash: l.key === 'low' ? [1, 3] : [6, 4], width: 1, text: `${l.label} ${fmt(l.price)}` })),
+      levels: lv.map((l) => {
+        const own = l.key.startsWith('own')
+        return { price: l.price, kind: 'value', color: alpha(r.t.gold, own ? 0.4 : 0.7), labelColor: own ? r.t.goldHi : r.t.gold, dash: own ? [2, 4] : l.key === 'low' ? [1, 3] : [6, 4], width: 1, text: `${l.label} ${fmt(l.price)}` }
+      }),
     } : null)
   }
   const chartRef = useRef(null)

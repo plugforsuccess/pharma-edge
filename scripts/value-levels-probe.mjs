@@ -6,7 +6,7 @@
 import { dailyBars, yahooJson } from './lib/marketData.mjs'
 import { cikMap, companyFacts } from './lib/sec.mjs'
 import { isFund } from '../src/utils/quality.js'
-import { companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks } from '../src/utils/valueLevels.js'
+import { companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, ownRange, shareAbove } from '../src/utils/valueLevels.js'
 
 const tickers = (process.env.TICKERS || 'NOW,MSFT,AAPL,JPM,INTC').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
 const today = new Date().toISOString().slice(0, 10)
@@ -43,5 +43,10 @@ for (const tk of tickers) {
   const r = valueRatios(f, close)
   console.log(`  close ${px(close)} · 52-week low ${px(low?.price)} (${low?.t ?? '—'}) · FCF/share ${px(r.fps)} (after pay ${px(r.fpsAfterPay)}) · book/share ${px(r.bvps)} · P/FCF ${r.pfcf?.toFixed(1) ?? '—'} · P/B ${r.pb?.toFixed(2) ?? '—'}`)
   for (const l of valueLevels(f, { close, low: low?.price ?? null })) console.log(`    ${l.at ? '●' : '○'} ${l.label.padEnd(14)} ${px(l.price).padStart(10)}  close ${l.gap == null ? '—' : `${(l.gap * 100).toFixed(1)}% ${l.gap >= 0 ? 'above' : 'below'}`}`)
+  const per = (h) => (h.shares > 0 ? (f.kind === 'financial' ? h.equity : h.fcf) / h.shares : null)
+  console.log(`  reports on file (${f.kind === 'financial' ? 'book' : 'FCF'}/share after splits): ${f.history.map((h) => `${h.from} ${px(per(h))} [${h.shares == null ? '—' : (h.shares / 1e6).toFixed(0) + 'M'}]`).join(' · ')}`)
+  const own = ownRange(f, bars)
+  if (own) console.log(`  own range since ${own.since} (${own.days} days, ${(own.blank * 100).toFixed(0)}% blank): low ${own.low.toFixed(1)}× · typical ${own.mid.toFixed(1)}× · high ${own.high.toFixed(1)}× → ${own.levels.map((l) => px(l.price)).reverse().join(' / ')} · today lower than ${((shareAbove(own, own.metric === 'cf' ? r.pfcf : r.pb) ?? 0) * 100).toFixed(0)}% of days`)
+  else console.log(`  own range: not available (${bars.length} bars)`)
   console.log(`  checks: ${valueChecks(f).map((c) => `${c.key} ${c.ok === true ? 'met' : c.ok === false ? 'NOT met' : 'no data'}`).join(' · ')}`)
 }
