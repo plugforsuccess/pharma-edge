@@ -190,7 +190,7 @@ export const DAILY_ONLY_PANES = new Set(['ivr', 'ivhv', 'conf'])
 // A date row under every pane but the last (which has the chart's own axis).
 const DATE_ROW = 16
 
-export default function EntryChart({ bars, model, suite, conf = null, suiteLabel = null, panes, layers = [], onHover, onExpand, focus = null, fill = null, jump = null, tf = '1d', plain = false, range = null, style = 'candles', pins = null, fib = null, picking = false, onPick = null, priceFooter = null }) {
+export default function EntryChart({ bars, model, suite, conf = null, suiteLabel = null, panes, layers = [], onHover, onExpand, focus = null, fill = null, jump = null, tf = '1d', plain = false, range = null, style = 'candles', pins = null, fib = null, picking = false, onPick = null, priceFooter = null, valueLevels = null }) {
   const iv = INTERVALS[tf] ?? INTERVALS['1d']
   const daily = tf === '1d'
   const box = useRef(null)
@@ -213,6 +213,21 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
         const c = l.role === 'resistance' ? t.down : t.up
         return { price: l.price, from: bars[l.first].t, kind: 'rejection', color: alpha(c, l.touches >= 4 ? 0.85 : l.touches === 3 ? 0.65 : 0.45), labelColor: c, dash: l.touches >= 3 ? [] : [3, 3], width: l.touches >= 4 ? 1.5 : 1, text: `${l.role === 'resistance' ? 'Ceiling' : 'Floor'} ${l.price.toFixed(2)} · ${l.touches}×` }
       }),
+    } : null)
+  }
+  // Value levels (owner, 2026-12-02; layer 'value'): the prices a company's own numbers put
+  // under the stock — 15× / 10× cash flow, book value, the 52-week low (utils/valueLevels.js,
+  // passed in as `valueLevels`: [{ key, label, price }]). Gold dashed lines across the whole
+  // chart (the 52-week low dotted), labelled at the right end like the rejection levels; a
+  // level outside the price scale simply isn't in view — the Value levels card lists them all.
+  const valRef = useRef(null)
+  const drawValue = () => {
+    const r = valRef.current
+    if (!r) return
+    const lv = valueLevels ?? []
+    r.prim.setLevels(lv.length ? {
+      from: null, font: r.font, labelBg: alpha(r.t.bg, 0.85),
+      levels: lv.map((l) => ({ price: l.price, kind: 'value', color: alpha(r.t.gold, 0.7), labelColor: r.t.gold, dash: l.key === 'low' ? [1, 3] : [6, 4], width: 1, text: `${l.label} ${fmt(l.price)}` })),
     } : null)
   }
   const chartRef = useRef(null)
@@ -427,6 +442,12 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
       rejRef.current = { prim: rej, font: getComputedStyle(el).fontFamily, t }
       drawRejections(range ? rangeStart(bars, range.key) : Math.max(0, bars.length - iv.show))
     } else rejRef.current = null
+    // Value levels: drawn by the effect below, so a late answer never rebuilds the chart.
+    if (layers.includes('value')) {
+      const val = new FibLevels()
+      candles.attachPrimitive(val)
+      valRef.current = { prim: val, font: getComputedStyle(el).fontFamily, t }
+    } else valRef.current = null
     const fibPrim = new FibLevels()
     candles.attachPrimitive(fibPrim)
     toolsRef.current = { candles, markers: createSeriesMarkers(candles, []), line: null, fib: fibPrim, font: getComputedStyle(el).fontFamily, t }
@@ -711,6 +732,9 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
     setHover(jump.i)
     hoverRef.current?.(jump.i)
   }, [jump, bars, tf, iv.jump])
+
+  // Value levels arrive after the bars (and stay put while the live price ticks).
+  useEffect(() => { drawValue() }, [valueLevels, toolsVersion])
 
   // range = { key, n } (n changes per tap): show that window.
   useEffect(() => {

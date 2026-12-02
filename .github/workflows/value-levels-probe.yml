@@ -1,0 +1,37 @@
+# Research only: runs the value-levels math (src/utils/valueLevels.js) on the
+# real SEC record of a few tickers (scripts/value-levels-probe.mjs), so the
+# levels drawn on the entry chart can be checked against the filings.
+# Prints only; writes nothing.
+
+name: Value levels probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: 'Comma-separated tickers'
+        default: 'NOW,MSFT,AAPL,JPM,INTC'
+  push:
+    branches-ignore: [main]
+    paths:
+      - scripts/value-levels-probe.mjs
+      - src/utils/valueLevels.js
+      - .github/workflows/value-levels-probe.yml
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run -s valuelevels:check
+      - run: node scripts/value-levels-probe.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TICKERS: ${{ inputs.tickers || 'NOW,MSFT,AAPL,JPM,INTC' }}

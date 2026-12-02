@@ -1,0 +1,146 @@
+import clsx from 'clsx'
+import { Check, Minus, X } from 'lucide-react'
+import { VALUE, valueLevels, valueRatios, valueChecks } from '../utils/valueLevels'
+
+// The entry chart's Value levels card (owner, 2026-12-02: "I need to know what
+// these fundamental levels for every stock"): the prices a company's own
+// numbers put under the stock — 15× and 10× free cash flow per share, book
+// value per share, the 52-week low — each against the last close, then the
+// company checks. The same levels draw as gold dashed lines on the price
+// chart ("On price → Value levels"). Facts only: no score, no verdict, no
+// buy / sell wording; "at or under" is gold, never green or red.
+//   f      useValueLevels(ticker): undefined loading · null failed ·
+//          { known: false, why } · companyFundamentals
+//   close  the last close      low  yearLow(bars) → { price, t }
+
+const money = (x) => (x == null ? '—' : `$${Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+function big(x) {
+  if (x == null) return '—'
+  const a = Math.abs(x)
+  const s = a >= 1e9 ? `${(a / 1e9).toFixed(a >= 1e10 ? 0 : 1)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(a >= 1e7 ? 0 : 1)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(0)}K` : a.toFixed(0)
+  return `${x < 0 ? '−' : ''}$${s}`
+}
+const dayLabel = (t) => (t ? new Date(`${t}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '')
+const cents = (ratio) => `${Math.round(ratio * 100)}¢ per $1`
+
+function gapText(gap) {
+  if (gap == null) return null
+  const p = Math.abs(gap * 100)
+  if (p < 0.5) return 'price is at it'
+  return `price is ${p >= 10 ? p.toFixed(0) : p.toFixed(1)}% ${gap > 0 ? 'above' : 'below'}`
+}
+
+// One level row's detail line.
+function levelSub(l, r, low) {
+  if (l.key === 'book') return 'equity per share'
+  if (l.key === 'low') return low?.t ? `set ${dayLabel(low.t)}` : null
+  return `${money(r.fps)} of free cash flow a share`
+}
+
+// Check rows in words: [label, value, sub].
+function checkWords(c) {
+  switch (c.key) {
+    case 'cash': return ['Free cash flow positive', big(c.fcf), c.avg3 == null ? 'under 3 years on file' : `3-year average ${big(c.avg3)}`]
+    case 'growth': return ['Above its level 3 years ago', c.base == null ? '—' : `${big(c.base)} then`, c.n ? `positive ${c.positive} of ${c.n} years` : null]
+    case 'debt': return [`Debt under ${VALUE.debtToEquityMax}× equity`, c.negativeEquity ? 'negative equity' : c.ratio == null ? '—' : `${c.ratio.toFixed(2)}×`, null]
+    case 'backing': return ['Profit backed by cash', c.ratio == null ? (c.netIncome != null && c.netIncome <= 0 ? 'no profit' : '—') : cents(c.ratio), `needs ${cents(VALUE.cashPerProfitMin)} of profit`]
+    case 'profit': return ['Profitable last year', big(c.netIncome), null]
+    case 'equity': return ['Equity positive', big(c.equity), null]
+    default: return [c.key, '—', null]
+  }
+}
+
+const WHY = {
+  fund: 'A fund has no company numbers, so only the 52-week low applies.',
+  'not an SEC filer': 'No US annual report is on file for this ticker, so only the 52-week low is shown.',
+  'no annual report': 'No annual report is on file yet, so only the 52-week low is shown.',
+}
+
+export default function ValueLevels({ f, close, low }) {
+  const levels = valueLevels(f, { close, low: low?.price ?? null })
+  const r = valueRatios(f, close)
+  const checks = valueChecks(f)
+  const at = levels.filter((l) => l.at).length
+  const company = f?.known && f.kind === 'company'
+  // Stock pay matters once it is a tenth of free cash flow.
+  const payShare = company && f.fcf > 0 && f.sbc != null ? Math.abs(f.sbc) / f.fcf : null
+  const note = f === undefined ? 'Loading the company\'s numbers…'
+    : f === null ? 'Company numbers aren\'t available right now. The 52-week low is from the chart.'
+    : !f.known ? WHY[f.why] ?? WHY['no annual report']
+    : f.kind === 'financial' ? 'Banks and insurers show book value only: deposits and premiums run through their cash flow, so cash-flow levels don\'t apply.'
+    : f.shares == null ? 'The latest annual report gives no share count, so per-share levels can\'t be worked out.'
+    : !(f.fcf > 0) ? 'No cash-flow levels: the company spent more cash than it made in its latest fiscal year.'
+    : null
+  return (
+    <section className="bg-card border border-border rounded-2xl mb-4 overflow-hidden">
+      <div className="px-5 pt-5 pb-4">
+        <div className="text-[11px] uppercase tracking-[0.14em] text-muted font-semibold">Value levels{f?.known ? ` · fiscal year to ${dayLabel(f.end)}` : ''}</div>
+        <div className="mt-2 text-[22px] leading-7 font-semibold tracking-tight text-fg">
+          {!levels.length ? 'No levels yet'
+            : levels.length === 1 ? `${at ? 'At' : 'Above'} its ${levels[0].label.toLowerCase()}`
+            : at ? `At or under ${at} of ${levels.length} levels` : `Above all ${levels.length} levels`}
+        </div>
+        <div className="text-sm text-subtle">
+          Last close {money(close)}
+          {r.pfcf != null && <> · {r.pfcf.toFixed(1)}× cash flow</>}
+          {r.pb != null && <> · {r.pb.toFixed(2)}× book</>}
+        </div>
+      </div>
+      {levels.length > 0 && (
+        <ul className="border-t border-hairline divide-y divide-hairline">
+          {levels.map((l) => {
+            const sub = levelSub(l, r, low)
+            return (
+              <li key={l.key} className="px-5 py-3 flex items-center gap-3 min-h-[56px]">
+                <span className={clsx('shrink-0 h-2.5 w-2.5 rounded-full border', l.at ? 'bg-amber-400 border-amber-400' : 'border-border-hover')} aria-hidden />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm text-fg">{l.label}</span>
+                  {sub && <span className="block text-[11px] text-muted">{sub}</span>}
+                </span>
+                <span className="text-right shrink-0">
+                  <span className="block text-sm font-mono-tab text-fg whitespace-nowrap">{money(l.price)}</span>
+                  <span className={clsx('block text-[11px] whitespace-nowrap', l.at ? 'text-amber-300' : 'text-muted')}>{gapText(l.gap)}</span>
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {note && <p className="px-5 py-3 border-t border-hairline text-xs text-subtle">{note}</p>}
+      {payShare != null && payShare >= 0.1 && r.fpsAfterPay != null && (
+        <p className="px-5 py-3 border-t border-hairline text-xs text-subtle">
+          Stock pay was {Math.round(payShare * 100)}% of free cash flow. After it, {money(r.fpsAfterPay)} a share
+          {r.fpsAfterPay > 0 ? <>: {VALUE.multiples.map((m) => `${m}× = ${money(r.fpsAfterPay * m)}`).join(' · ')}.</> : ', so nothing is left for a cash-flow level.'}
+        </p>
+      )}
+      {checks.length > 0 && (
+        <>
+          <div className="px-5 pt-3 pb-1 border-t border-hairline text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">Company checks</div>
+          <ul className="divide-y divide-hairline">
+            {checks.map((c) => {
+              const [label, value, sub] = checkWords(c)
+              return (
+                <li key={c.key} className="px-5 py-3 flex items-center gap-3 min-h-[56px]">
+                  <span className={clsx('shrink-0 h-7 w-7 rounded-full flex items-center justify-center',
+                    c.ok === true ? 'bg-green-400/15 text-green-400' : c.ok === false ? 'bg-red-400/15 text-red-400' : 'bg-bg-elev text-muted')}>
+                    {c.ok === true ? <Check size={15} aria-label="met" /> : c.ok === false ? <X size={15} aria-label="not met" /> : <Minus size={15} aria-label="no data" />}
+                  </span>
+                  <span className="flex-1 min-w-0 text-sm text-fg">{label}</span>
+                  <span className="text-right shrink-0">
+                    <span className="block text-sm font-mono-tab text-fg whitespace-nowrap">{value}</span>
+                    {sub && <span className="block text-[11px] text-muted">{sub}</span>}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </>
+      )}
+      <p className="px-5 py-3 border-t border-hairline text-[11px] text-muted">
+        {f?.known ? `From the annual report filed ${dayLabel(f.filed)} and past prices. ` : 'From past prices. '}
+        {f?.splitFactor ? 'Share count restated for a split since the report. ' : ''}
+        General information, the same for every subscriber. Not a forecast: a stock can fall through every level.
+      </p>
+    </section>
+  )
+}
