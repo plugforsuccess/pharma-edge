@@ -81,7 +81,7 @@ await mapLimit([...priced.keys()], 2, async (tk) => {
       at_levels: levels.filter((l) => l.at).map((l) => l.key),
       checks_met: checks.filter((c) => c.ok).length, checks_n: checks.length,
       checks: allChecks.map((c) => ({ key: c.key, ok: c.ok })),
-      since: (() => { const c = changeSinceReport(f); return c ? { shares: c.shares == null ? null : +c.shares.toFixed(4), debt: c.debt == null ? null : +c.debt.toFixed(4) } : null })(),
+      since: (() => { const c = changeSinceReport(f); return c ? { shares: c.shares == null ? null : +c.shares.toFixed(4), debt: c.debt == null ? null : +c.debt.toFixed(4), disposal: c.disposal?.how ?? null } : null })(),
       own_above: ownAbove == null ? null : +(1 - ownAbove).toFixed(4), own_high: own?.metric === 'cf' ? +own.high.toFixed(2) : null })
   } catch (e) {
     skipped.failed++

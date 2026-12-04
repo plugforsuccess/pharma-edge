@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import AlsoOn from './AlsoOn'
+import ListControls, { useListQuery } from './ListControls'
+import { queryRows } from '../utils/listQuery'
 import clsx from 'clsx'
 import { ChevronDown, ChevronRight, ExternalLink, Minus, Plus, Star, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -228,6 +230,8 @@ export default function ConfluenceLeaders({ mine: mineProp = [], leadersOnly = f
       </div>
       {list === null ? (
         <div className="px-5 pb-5 space-y-2" aria-busy="true">{[0, 1, 2].map((i) => <div key={i} className="h-14 rounded-xl bg-bg-elev animate-pulse" />)}</div>
+      ) : list.length > 0 && shownList.length === 0 ? (
+        <div className="mt-6 rounded-2xl bg-card border border-border p-5 text-sm text-subtle">No stock matches these filters.</div>
       ) : list.length === 0 ? (
         <div className="px-5 pb-5 text-sm text-subtle">
           {side === 'buy' && strict ? 'No stock has 3 or more signals today. Turn off 3+ signals to see the 2-signal setups.'
@@ -704,6 +708,9 @@ function LeadersView({ list, scope, setScope, strict, setStrict, play, playKey, 
     } else navigate(`/charts/entry/${encodeURIComponent(sym)}`)
   }
   const { isTracked, toggle } = useTracking()
+  // Search, sort and filter (owner, 2026-12-04).
+  const [qy, setQy] = useListQuery('cm:list:strong')
+  const shownList = useMemo(() => (Array.isArray(list) ? queryRows(list, qy, 'strong') : list), [list, qy])
   // What kind of bet each leader is (owner, 2026-10-16): leaders sharing an
   // industry theme are one bet — "Top 10 = 5 bets: Chips 4 · Oil 2 …".
   const bets = useMemo(() => betsOf((list ?? []).filter((r) => r.verdict === 'enter')
@@ -742,6 +749,8 @@ function LeadersView({ list, scope, setScope, strict, setStrict, play, playKey, 
         </Pill>
       </div>
 
+      {Array.isArray(list) && list.length > 0 && <ListControls specKey="strong" rows={list} query={qy} setQuery={setQy} shown={shownList.length} />}
+
       {/* The play and its exit, once for the whole list (owner, 2026-10-16:
           LEAPS only; exits confirmed — the playbook, no price stop). Advanced
           view only (owner, 2026-10-19). */}
@@ -764,7 +773,7 @@ function LeadersView({ list, scope, setScope, strict, setStrict, play, playKey, 
         </div>
       ) : (
         <ul className="mt-4 rounded-2xl bg-card border border-border overflow-hidden divide-y divide-hairline">
-          {list.map((r) => (
+          {shownList.map((r) => (
             <LeaderRow key={r.ticker} r={r} bet={betOf.get(r.ticker)} play={play} setPlay={setPlay}
               starred={isTracked(r.ticker)} onStar={() => toggle(r.ticker)}
               sameBet={(() => {

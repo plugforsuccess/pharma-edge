@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
@@ -141,6 +141,30 @@ export default function Charts() {
     setScreenPick(forced)
     try { localStorage.setItem(SCREEN_KEY, forced) } catch { /* storage off */ }
   }, [forced])
+  // Back from a stock's chart: scroll to its row once the list has loaded
+  // (owner, 2026-12-04). LeapsEntry leaves the ticker in sessionStorage.
+  const navType = useNavigationType()
+  useEffect(() => {
+    let t = null
+    try { t = sessionStorage.getItem('cm:return-ticker'); sessionStorage.removeItem('cm:return-ticker') } catch { /* storage off */ }
+    if (!t || navType !== 'POP') return
+    const href = `/charts/entry/${encodeURIComponent(t)}`
+    const find = () => document.getElementById(`leader-${t}`)
+      ?? document.querySelector(`a[href="${href}"], a[href^="${href}?"]`)
+    let tries = 0
+    const id = setInterval(() => {
+      const el = find()
+      if (el || ++tries > 40) {
+        clearInterval(id)
+        if (!el) return
+        el.scrollIntoView({ block: 'center' })
+        const prev = el.style.boxShadow
+        el.style.boxShadow = 'inset 0 0 0 2px rgba(240, 180, 76, 0.6)'
+        setTimeout(() => { el.style.boxShadow = prev }, 1200)
+      }
+    }, 100)
+    return () => clearInterval(id)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const members = useScreens()
   const overlaps = overlapCount(members)
   const [range, setRange] = useState('6mo')
