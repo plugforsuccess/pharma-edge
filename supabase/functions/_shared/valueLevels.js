@@ -48,6 +48,21 @@ export const OWN = Object.freeze({ lo: 0.05, hi: 0.95, minDays: 252, reports: 7 
 // company's cash is already inside its cash-flow levels. Cash = cash and
 // equivalents (the risk card's cash line, fade.js) plus short-term
 // investments on the same balance sheet.
+// A big change since the annual report (owner, 2026-12-04: GPN's levels came from
+// the year before it bought Worldpay): shares outstanding moved 8%+ or debt 25%+.
+export const SINCE = Object.freeze({ shares: 0.08, debt: 0.25 })
+// → null, or { shares: change | null, sharesNow, sharesNowFiled, debt: change | null, debtNow, debtEnd }
+// with only the moves past the thresholds filled in.
+export function changeSinceReport(f, p = SINCE) {
+  const sn = f?.known ? f.since : null
+  if (!sn) return null
+  const sh = sn.sharesBase > 0 && sn.sharesNow > 0 ? sn.sharesNow / sn.sharesBase - 1 : null
+  const dt = sn.debtBase > 0 && sn.debtNow != null ? sn.debtNow / sn.debtBase - 1 : null
+  const shares = sh != null && Math.abs(sh) >= p.shares ? sh : null
+  const debt = dt != null && Math.abs(dt) >= p.debt ? dt : null
+  if (shares == null && debt == null) return null
+  return { shares, sharesNow: sn.sharesNow, sharesNowFiled: sn.sharesNowFiled, debt, debtNow: sn.debtNow, debtEnd: sn.debtEnd }
+}
 export const CASH = Object.freeze({
   at: 0,           // "at" cash per share when the close is at or under it
   staleDays: 200,  // a cover share count filed this long before the balance sheet isn't used
@@ -102,14 +117,29 @@ function annualSeries(facts, tags, unit, asOf) {
 }
 // A balance dated at the period end (±7 days) in a 10-K filed by asOf: the
 // first tag in the list that has one, its latest filing. null when none does.
-function balanceAt(facts, tags, end, asOf) {
+function balanceAt(facts, tags, end, asOf, anyForm = false) {
   let best = null
   for (const f of factsFor(facts, tags, 'USD')) {
-    if (f.start || !f.end || !f.filed || f.filed > asOf || !isAnnualForm(f.form)) continue
+    if (f.start || !f.end || !f.filed || f.filed > asOf || (!anyForm && !isAnnualForm(f.form))) continue
     if (Math.abs(Date.parse(f.end) - Date.parse(end)) > 7 * DAY) continue
     if (!best || f.rank < best.rank || (f.rank === best.rank && f.filed > best.filed)) best = f
   }
   return best ? best.val : null
+}
+// Total debt at a balance-sheet date: the first total tag, else noncurrent + current.
+function debtAt(facts, end, asOf, anyForm = false) {
+  const nonCur = balanceAt(facts, TAGS.debtNoncurrent, end, asOf, anyForm)
+  const cur = balanceAt(facts, TAGS.debtCurrent, end, asOf, anyForm)
+  return balanceAt(facts, TAGS.debtTotal, end, asOf, anyForm) ?? (nonCur == null && cur == null ? null : (nonCur ?? 0) + (cur ?? 0))
+}
+// The latest balance-sheet date after `after` that carries a debt figure (10-Q or 10-K).
+function latestDebt(facts, after, asOf) {
+  const ends = new Set()
+  for (const t of [...TAGS.debtTotal, ...TAGS.debtNoncurrent, ...TAGS.debtCurrent]) for (const f of factsFor(facts, [t], 'USD')) {
+    if (!f.start && f.end > after && f.filed && f.filed <= asOf) ends.add(f.end)
+  }
+  for (const end of [...ends].sort().reverse()) { const v = debtAt(facts, end, asOf, true); if (v != null) return { val: v, end } }
+  return null
 }
 // The point-in-time value at (or just before) a period end, from filings by asOf.
 function instantAt(facts, tags, unit, end, asOf) {
@@ -189,9 +219,19 @@ export function companyFundamentals(facts, asOf) {
   const fcf = fcfOf(last)
   // Debt as of this fiscal year end only — never an older balance. Nothing on
   // file for the year = unknown (the debt check reads "no data"), not zero.
-  const nonCur = balanceAt(facts, TAGS.debtNoncurrent, end, asOf)
-  const cur = balanceAt(facts, TAGS.debtCurrent, end, asOf)
-  const debt = balanceAt(facts, TAGS.debtTotal, end, asOf) ?? (nonCur == null && cur == null ? null : (nonCur ?? 0) + (cur ?? 0))
+  const debt = debtAt(facts, end, asOf)
+  // What has moved since this report (owner, 2026-12-04, after GPN bought Worldpay):
+  // the cover share count filed with the 10-K against the latest cover, and debt
+  // at the latest quarter-end against debt at the fiscal year end.
+  const baseCover = covers.filter((x) => x.filed >= last.filed && Date.parse(x.filed) - Date.parse(last.filed) <= 120 * DAY)
+    .sort((a, b) => a.filed.localeCompare(b.filed))[0] ?? null
+  const nowCover = covers.reduce((b, x) => (!b || x.filed > b.filed ? x : b), null)
+  const debtNow = latestDebt(facts, end, asOf)
+  const since = {
+    sharesBase: baseCover?.val ?? null, sharesBaseFiled: baseCover?.filed ?? null,
+    sharesNow: nowCover && baseCover && nowCover.filed > baseCover.filed ? nowCover.val : null, sharesNowFiled: nowCover?.filed ?? null,
+    debtBase: debt, debtNow: debtNow?.val ?? null, debtEnd: debtNow?.end ?? null,
+  }
   return {
     known: true,
     kind: isFinancialFacts(facts) ? 'financial' : 'company',
@@ -200,7 +240,7 @@ export function companyFundamentals(facts, asOf) {
     fcf, sbc, fcfAfterPay: sbc == null || fcf == null ? null : fcf - Math.abs(sbc),
     netIncome: near(annualSeries(facts, T.netIncome, 'USD', asOf), end)?.val ?? null,
     equity: instantAt(facts, T.equity, 'USD', end, asOf),
-    debt,
+    debt, since,
     cash: cashPosition(facts, asOf),
     years: ocfS.slice(-4).map((o) => ({ end: o.end, fcf: fcfOf(o) })),
     history: ocfS.slice(-OWN.reports).map((o) => {
@@ -249,9 +289,15 @@ export function applySplits(f, splits) {
   const cp = f.cash
   const kc = cp?.sharesOut > 0 ? factorSince(cp.sharesOutFiled ?? cp.filed) : 1
   if (kc !== 1) changed = true
+  // Both cover counts in `since` onto today's basis, so a split never reads as new shares.
+  const sn = f.since
+  const kb = sn?.sharesBase > 0 ? factorSince(sn.sharesBaseFiled) : 1
+  const kn = sn?.sharesNow > 0 ? factorSince(sn.sharesNowFiled) : 1
+  if (kb !== 1 || kn !== 1) changed = true
   if (!changed) return f
   return { ...f, ...(factor !== 1 ? { shares: f.shares * factor, splitFactor: factor } : {}), ...(f.history ? { history } : {}),
-    ...(kc !== 1 ? { cash: { ...cp, sharesOut: cp.sharesOut * kc } } : {}) }
+    ...(kc !== 1 ? { cash: { ...cp, sharesOut: cp.sharesOut * kc } } : {}),
+    ...(kb !== 1 || kn !== 1 ? { since: { ...sn, sharesBase: sn.sharesBase > 0 ? sn.sharesBase * kb : sn.sharesBase, sharesNow: sn.sharesNow > 0 ? sn.sharesNow * kn : sn.sharesNow } } : {}) }
 }
 
 // The lowest low of the last 252 daily bars → { price, t } (null without bars).

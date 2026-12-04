@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { Check, Minus, X } from 'lucide-react'
-import { VALUE, valueLevels, valueRatios, valueChecks, shareAbove } from '../utils/valueLevels'
+import { VALUE, valueLevels, valueRatios, valueChecks, shareAbove, changeSinceReport } from '../utils/valueLevels'
 
 // The entry chart's Value levels card (owner, 2026-12-02: "I need to know what
 // these fundamental levels for every stock"): the prices a company's own
@@ -184,6 +184,7 @@ export default function ValueLevels({ f, close, low, own = null, peers = null })
           {r.pb != null && <> · {r.pb.toFixed(2)}× book</>}
         </div>
       </div>
+      <SinceReport f={f} />
       {levels.length > 0 && (
         <ul className="border-t border-hairline divide-y divide-hairline">
           {levels.map((l) => {
@@ -243,5 +244,25 @@ export default function ValueLevels({ f, close, low, own = null, peers = null })
         General information, the same for every subscriber. Not a forecast: a stock can fall through every level.
       </p>
     </section>
+  )
+}
+
+// A big change since the annual report the levels come from (owner, 2026-12-04:
+// GPN's levels were from the year before it bought Worldpay). Facts only.
+const bigNum = (x) => { const a = Math.abs(x); return a >= 1e9 ? `${(x / 1e9).toFixed(a >= 1e10 ? 0 : 1)}B` : a >= 1e6 ? `${Math.round(x / 1e6)}M` : `${Math.round(x).toLocaleString('en-US')}` }
+const moreLess = (x) => `${Math.round(Math.abs(x) * 100)}% ${x >= 0 ? 'more' : 'fewer'}`
+export function SinceReport({ f, className = 'mx-5 mb-4' }) {
+  const ch = changeSinceReport(f)
+  if (!ch) return null
+  const parts = []
+  if (ch.shares != null) parts.push(`${moreLess(ch.shares)} shares (${bigNum(ch.sharesNow)} as of ${dayLabel(ch.sharesNowFiled)})`)
+  if (ch.debt != null) parts.push(`${Math.round(Math.abs(ch.debt) * 100)}% ${ch.debt >= 0 ? 'more' : 'less'} debt ($${bigNum(ch.debtNow)} on ${dayLabel(ch.debtEnd)})`)
+  return (
+    <div className={clsx('rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-[13px] leading-5', className)}>
+      <div className="font-semibold text-amber-300">The company has changed since this report</div>
+      <div className="text-subtle">
+        Since its {f.end?.slice(0, 4)} annual report it has {parts.join(' and ')}. That usually means a merger, a big stock sale or new borrowing. The levels here still use the old report, so treat them as rough until the next annual report comes out.
+      </div>
+    </div>
   )
 }

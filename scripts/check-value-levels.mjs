@@ -1,5 +1,5 @@
 // npm run valuelevels:check — src/utils/valueLevels.js
-import { companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, isFinancialFacts, ownRange, shareAbove, peerRow, peerRange, cashPosition, VALUE, OWN, PEER } from '../src/utils/valueLevels.js'
+import { changeSinceReport, SINCE, companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, isFinancialFacts, ownRange, shareAbove, peerRow, peerRange, cashPosition, VALUE, OWN, PEER } from '../src/utils/valueLevels.js'
 let pass = 0, fail = 0
 const ok = (name, cond) => { if (cond) pass++; else { fail++; console.log('FAIL', name) } }
 const close = (a, b) => Math.abs(a - b) < 1e-9
@@ -191,5 +191,19 @@ const pkg = co({ ...base, WeightedAverageNumberOfDilutedSharesOutstanding: ['sha
 pkg.facts.dei = { EntityCommonStockSharesOutstanding: { units: { shares: [{ end: '2026-01-31', val: 99e6, filed: '2026-02-20' }] } } }
 ok('a count tagged a thousand times too large is dropped for the cover count', companyFundamentals(pkg, '2026-06-01').shares === 99e6)
 
+
+// Changed since the report (GPN after Worldpay): cover shares +10%, debt +50% at a later 10-Q.
+const withDei = (o, covers) => { const c = co(o); c.facts.dei = { EntityCommonStockSharesOutstanding: { units: { shares: covers } } }; return c }
+const cov = (end, val, filed) => ({ end, val, filed })
+const deal = withDei({ ...base, LongTermDebt: ['USD', [inst(2026, 1000), { end: '2026-09-30', val: 1500, form: '10-Q', filed: '2026-11-05' }]] },
+  [cov('2026-01-31', 100, '2026-02-20'), cov('2026-10-31', 110, '2026-11-05')])
+const fd = companyFundamentals(deal, '2026-12-01')
+const ch = changeSinceReport(fd)
+ok('since the report: shares +10%, debt +50% at the latest quarter', ch && Math.abs(ch.shares - 0.1) < 1e-9 && Math.abs(ch.debt - 0.5) < 1e-9 && ch.debtEnd === '2026-09-30' && ch.sharesNowFiled === '2026-11-05')
+ok('small moves are not flagged', changeSinceReport(companyFundamentals(withDei({ ...base, LongTermDebt: ['USD', [inst(2026, 1000), { end: '2026-09-30', val: 1100, form: '10-Q', filed: '2026-11-05' }]] },
+  [cov('2026-01-31', 100, '2026-02-20'), cov('2026-10-31', 103, '2026-11-05')]), '2026-12-01')) === null)
+ok('only the moves past the thresholds are filled in', (() => { const c = changeSinceReport(companyFundamentals(withDei(base, [cov('2026-01-31', 100, '2026-02-20'), cov('2026-10-31', 112, '2026-11-05')]), '2026-12-01')); return c && c.debt === null && c.shares > 0.11 })())
+ok('a split after the report is not new shares', changeSinceReport(applySplits(companyFundamentals(withDei(base, [cov('2026-01-31', 100, '2026-02-20'), cov('2026-10-31', 400, '2026-11-05')]), '2026-12-01'), [{ date: '2026-06-01', ratio: 4 }])) === null)
+ok('no later filing → nothing', changeSinceReport(companyFundamentals(withDei(base, [cov('2026-01-31', 100, '2026-02-20')]), '2026-12-01')) === null && changeSinceReport(null) === null && SINCE.shares === 0.08)
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

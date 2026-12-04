@@ -17,7 +17,7 @@ import { createClient } from '@supabase/supabase-js'
 import { CHART_TICKERS } from '../src/lib/chartTickers.js'
 import { isFund } from '../src/utils/quality.js'
 import { THEMES, themeOf, returnsByDate } from '../src/utils/themes.js'
-import { peerRow, peerRange, PEER, valueLevels, valueRatios, valueChecks, yearLow, ownRange, shareAbove } from '../src/utils/valueLevels.js'
+import { peerRow, peerRange, PEER, valueLevels, valueRatios, valueChecks, yearLow, ownRange, shareAbove, changeSinceReport } from '../src/utils/valueLevels.js'
 import { dailyBars, mapLimit, sources } from './lib/marketData.mjs'
 
 const DRY = /^(1|true)$/i.test(process.env.DRY_RUN ?? '')
@@ -81,6 +81,7 @@ await mapLimit([...priced.keys()], 2, async (tk) => {
       at_levels: levels.filter((l) => l.at).map((l) => l.key),
       checks_met: checks.filter((c) => c.ok).length, checks_n: checks.length,
       checks: allChecks.map((c) => ({ key: c.key, ok: c.ok })),
+      since: (() => { const c = changeSinceReport(f); return c ? { shares: c.shares == null ? null : +c.shares.toFixed(4), debt: c.debt == null ? null : +c.debt.toFixed(4) } : null })(),
       own_above: ownAbove == null ? null : +(1 - ownAbove).toFixed(4), own_high: own?.metric === 'cf' ? +own.high.toFixed(2) : null })
   } catch (e) {
     skipped.failed++
