@@ -573,3 +573,37 @@ quote wide; (2) **no trade met the app's credit rule** (credit ≥ 60% of width:
 spread rules as written; (3) 2025 is thin (+2%); (4) survivors only. Next step
 before any use: price it on real chains (quotes on the forward jump record),
 not the model. Changes no live rule; nothing shown to subscribers.
+
+## 2026-12-04 — "Far above value levels": did expensive stocks fall?
+
+Owner: "companies that are overvalued with likelihood of reversal should be
+pushed too" → facts list first, this test before any reversal wording.
+`scripts/value-above-test.mjs` (`.github/workflows/value-above-test.yml`, run
+2026-12-04 on main): every company month end, Nov 2021 → Nov 2026, point-in-time
+price-to-free-cash-flow from the annual report on file that day (share counts
+restated for splits), 417 of 542 tickers with rows (16,837 stock-months).
+Flags: own = multiple above 95% of the stock's own prior days (≥ 252); group =
+top 10% of its group that month (today's `themeOf`); rich = 40×+. Forward
+stock returns against the same month's median.
+
+| Set | 6M median | 6M vs month median | 12M vs month median | 12M trailed |
+|---|---|---|---|---|
+| All company month ends | +4.2% | 0.0% | 0.0% | 50% |
+| 2+ facts (the live list) | +6.2% | +2.3% | +3.6% | 45% |
+| All 3 facts | +8.4% | +6.3% | +8.9% | 34% |
+| Own top 5% | +4.9% | +1.4% | +3.7% | 44% |
+| Group top 10% | +6.8% | +2.4% | +2.1% | 46% |
+| 40×+ | +5.8% | +1.9% | +2.3% | 47% |
+
+By year (2+, 6M vs month median): 2022 +4.9% (n 23), 2023 +1.6%, 2024 +2.8%,
+2025 +4.8%, 2026 −2.3% (partial).
+
+**Result: no reversal.** Stocks far above their value levels kept doing
+*better* than the same month's typical stock, at every horizon and in every
+complete year; all three facts together did best. Caveats that cut toward a
+reversal (and still don't reach one): survivors only (expensive names that
+collapsed and delisted are missing), today's groups, one annual report per
+year. Consequence: the Far above list stays facts only, with no reversal, sell
+or short wording; its footer already says expensive stocks can keep rising.
+Nothing is built on it. Same family as the 2026-10 results: sell signals, puts
+and the Fade Screen did not hold up either.
