@@ -16,6 +16,8 @@ import { ChevronRight } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { Sparkline } from '../components/ConfluenceLeaders'
 import AlsoOn from '../components/AlsoOn'
+import ListControls, { useListQuery } from '../components/ListControls'
+import { queryRows } from '../utils/listQuery'
 import { valueList, underLabel, aboveList, aboveLabel, checkMarks } from '../utils/valueList'
 
 const FILTER_KEY = 'cm:value-list-filter:v2' // v2: opens on Passes every check (owner, 2026-12-04)
@@ -45,6 +47,11 @@ export default function ValueList() {
   const counts = useMemo(() => Object.fromEntries(FILTERS.map(([k]) => [k, valueList(rows, { filter: k, today: asOf || null }).length])), [rows, asOf])
   const above = useMemo(() => aboveList(rows, { today: asOf || null }), [rows, asOf])
   const scanned = rows?.filter((r) => Array.isArray(r.levels)).length ?? 0
+  // Search, sort and filter on top of the preset chips (owner, 2026-12-04).
+  const [qUnder, setQUnder] = useListQuery('cm:list:under')
+  const [qAbove, setQAbove] = useListQuery('cm:list:above')
+  const shownUnder = useMemo(() => queryRows(list, qUnder, 'under'), [list, qUnder])
+  const shownAbove = useMemo(() => queryRows(above, qAbove, 'above'), [above, qAbove])
 
   return (
     <section className="mb-5">
@@ -74,20 +81,25 @@ export default function ValueList() {
         </div>
       )}
 
+      {side === 'under' && <ListControls specKey="under" rows={list} query={qUnder} setQuery={setQUnder} shown={shownUnder.length} />}
+      {side === 'above' && <ListControls specKey="above" rows={above} query={qAbove} setQuery={setQAbove} shown={shownAbove.length} />}
+
       {rows === undefined && <div className="mt-6 text-sm text-muted">Loading…</div>}
       {rows === null && <div className="mt-6 text-sm text-red-300">Couldn't load the list.</div>}
       {rows?.length > 0 && !scanned && <div className="mt-6 text-sm text-muted">The list fills after tonight's close. Check back tomorrow.</div>}
       {side === 'under' && scanned > 0 && list.length === 0 && <div className="mt-6 text-sm text-subtle">No stock fits this filter today.</div>}
-      {side === 'under' && list.length > 0 && (
+      {side === 'under' && list.length > 0 && shownUnder.length === 0 && <div className="mt-6 text-sm text-subtle">No stock matches these filters.</div>}
+      {side === 'under' && shownUnder.length > 0 && (
         <ul className="mt-4 bg-card border border-border rounded-2xl divide-y divide-hairline overflow-hidden">
-          {list.map((r) => <Row key={r.ticker} r={r} />)}
+          {shownUnder.map((r) => <Row key={r.ticker} r={r} />)}
         </ul>
       )}
 
       {side === 'above' && scanned > 0 && above.length === 0 && <div className="mt-6 text-sm text-subtle">No stock has two of the facts today.</div>}
-      {side === 'above' && above.length > 0 && (
+      {side === 'above' && above.length > 0 && shownAbove.length === 0 && <div className="mt-6 text-sm text-subtle">No stock matches these filters.</div>}
+      {side === 'above' && shownAbove.length > 0 && (
         <ul className="mt-4 bg-card border border-border rounded-2xl divide-y divide-hairline overflow-hidden">
-          {above.map((r) => <AboveRow key={r.ticker} r={r} />)}
+          {shownAbove.map((r) => <AboveRow key={r.ticker} r={r} />)}
         </ul>
       )}
       {side === 'above' && (

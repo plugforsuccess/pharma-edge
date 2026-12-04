@@ -251,6 +251,16 @@ export default function ValueLevels({ f, close, low, own = null, peers = null })
 // GPN's levels were from the year before it bought Worldpay). Facts only.
 const bigNum = (x) => { const a = Math.abs(x); return a >= 1e9 ? `${(x / 1e9).toFixed(a >= 1e10 ? 0 : 1)}B` : a >= 1e6 ? `${Math.round(x / 1e6)}M` : `${Math.round(x).toLocaleString('en-US')}` }
 const moreLess = (x) => `${Math.round(Math.abs(x) * 100)}% ${x >= 0 ? 'more' : 'fewer'}`
+// One plain reason line, from what moved.
+function whyLine(ch) {
+  if (ch.disposal) return 'Its cash flow and book value in that report include the part that is gone.'
+  const why = []
+  if (ch.shares > 0) why.push('a merger or a big stock sale')
+  if (ch.shares < 0) why.push('large buybacks')
+  if (ch.debt > 0) why.push('new borrowing')
+  if (ch.debt < 0) why.push('paying down debt')
+  return why.length ? `That usually means ${why.join(' or ')}.` : ''
+}
 export function SinceReport({ f, className = 'mx-5 mb-4' }) {
   const ch = changeSinceReport(f)
   if (!ch) return null
@@ -262,7 +272,7 @@ export function SinceReport({ f, className = 'mx-5 mb-4' }) {
     <div className={clsx('rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-[13px] leading-5', className)}>
       <div className="font-semibold text-amber-300">The company has changed since this report</div>
       <div className="text-subtle">
-        Since its {f.end?.slice(0, 4)} annual report it has {parts.join(' and ')}. {ch.disposal ? 'Its cash flow and book value in that report include the part that is gone.' : 'That usually means a merger, a big stock sale or new borrowing.'} The levels here still use the old report, so treat them as rough until the next annual report comes out.
+        Since its {f.end?.slice(0, 4)} annual report it has {parts.join(' and ')}. {whyLine(ch)} The levels here still use the old report, so treat them as rough until the next annual report comes out.
       </div>
     </div>
   )

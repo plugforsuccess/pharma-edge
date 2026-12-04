@@ -18,6 +18,8 @@ import { supabase } from '../lib/supabase'
 import { holdingRiskFacts, BOTH_LIT, FRESH_DAYS, FRESH_JUMP as JUMP_AFTER, FRESH_SPLIT, daysSince as daysBetween } from '../utils/holdingRisks'
 import { Sparkline } from '../components/ConfluenceLeaders'
 import AlsoOn from '../components/AlsoOn'
+import ListControls, { useListQuery } from '../components/ListControls'
+import { queryRows } from '../utils/listQuery'
 import { recordSummary, monthLabel } from '../utils/jumpRecord'
 import EarningsLine from '../components/EarningsLine'
 
@@ -63,6 +65,12 @@ export default function TapeScan() {
     }
   }, [rows])
 
+  // Search, sort and filter across every section (owner, 2026-12-04).
+  const [qy, setQy] = useListQuery('cm:list:breaking')
+  const freshQ = useMemo(() => queryRows(fresh, qy, 'breaking'), [fresh, qy])
+  const bothQ = useMemo(() => queryRows(both, qy, 'breaking'), [both, qy])
+  const oneQ = useMemo(() => queryRows(one, qy, 'breaking'), [one, qy])
+
   return (
     <section className="mb-5">
       <div className="text-[11px] text-muted">{asOf ? `As of ${day(asOf)} close` : 'Updated after each close'}{rows?.length ? ` · ${rows.length} pre-revenue stocks scanned` : ''}</div>
@@ -76,18 +84,20 @@ export default function TapeScan() {
         <span><span className="inline-block h-2 w-5 rounded bg-red-400/70 align-middle mr-1" />sessions below the jump</span>
       </div>
 
+      {rows?.length > 0 && <ListControls specKey="breaking" rows={rows} query={qy} setQuery={setQy} shown={freshQ.length + bothQ.length + oneQ.length} placeholder="Search ticker" />}
+
       {rows === undefined && <div className="mt-6 text-sm text-muted">Loading…</div>}
       {rows === null && <div className="mt-6 text-sm text-red-300">Couldn't load the scan.</div>}
       {rows?.length === 0 && <div className="mt-6 text-sm text-muted">The scan hasn't run yet. It runs after each close.</div>}
 
-      {fresh.length > 0 && (
+      {freshQ.length > 0 && (
         <section className="mt-5">
           <div className="flex items-baseline justify-between">
             <div className="text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">Fresh Losers · past week</div>
-            <div className="text-2xl font-semibold font-mono-tab text-green-300 leading-none">{fresh.length}</div>
+            <div className="text-2xl font-semibold font-mono-tab text-green-300 leading-none">{freshQ.length}</div>
           </div>
           <ul className="mt-2 space-y-2">
-            {fresh.map((r) => <JumpRow key={r.ticker} r={r} rec={recBy.get(`${r.ticker}|${r.catalyst.event}`)} />)}
+            {freshQ.map((r) => <JumpRow key={r.ticker} r={r} rec={recBy.get(`${r.ticker}|${r.catalyst.event}`)} />)}
           </ul>
           <p className="mt-3 text-[11px] text-muted">
             A jump is a close up 10%+ on 3× normal volume. Since 2024, jumps <span className="text-fg">not on an earnings report</span> were {Math.round(Math.abs(FRESH_SPLIT.other.median126) * 100)}% lower six months later at the median ({Math.round(FRESH_SPLIT.other.lower * 100)}% ended lower, {FRESH_SPLIT.other.n.toLocaleString()} jumps); jumps on an earnings report ended about flat ({FRESH_SPLIT.earnings.n}). Across all jumps one in {Math.round(1 / JUMP_AFTER.doubled)} doubled. Updated after each close. A watch list, not a forecast.
@@ -97,14 +107,14 @@ export default function TapeScan() {
 
       {recs?.length > 0 && <JumpRecordCard recs={recs} />}
 
-      {both.length > 0 && (
+      {bothQ.length > 0 && (
         <section className="mt-5">
           <div className="flex items-baseline justify-between">
             <div className="text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">Both facts lit</div>
-            <div className="text-2xl font-semibold font-mono-tab text-red-300 leading-none">{both.length}</div>
+            <div className="text-2xl font-semibold font-mono-tab text-red-300 leading-none">{bothQ.length}</div>
           </div>
           <ul className="mt-2 space-y-2">
-            {both.map((r) => <Row key={r.ticker} r={r} />)}
+            {bothQ.map((r) => <Row key={r.ticker} r={r} />)}
           </ul>
           <p className="mt-3 text-[11px] text-muted">
             In the test behind these facts (12,094 stock-months, 2022–2026), a stock with both was {Math.round(Math.abs(BOTH_LIT.median) * 100)}% lower six months later at the median — and doubled one time in {Math.round(1 / BOTH_LIT.doubled)}. Both tails are fat. A watch list, not a forecast. Survivors only.
@@ -113,13 +123,13 @@ export default function TapeScan() {
       )}
       {rows?.length > 0 && both.length === 0 && <div className="mt-6 text-sm text-subtle">No stock has both facts lit today.</div>}
 
-      {one.length > 0 && (
+      {oneQ.length > 0 && (
         <section className="mt-6">
           <button type="button" onClick={() => setShowOne((v) => !v)} className="w-full min-h-[44px] flex items-center justify-between text-left">
-            <span className="text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">One fact lit · {one.length}</span>
+            <span className="text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">One fact lit · {oneQ.length}</span>
             <span className="text-xs text-subtle">{showOne ? 'Hide' : 'Show'}</span>
           </button>
-          {showOne && <ul className="mt-2 space-y-2">{one.map((r) => <Row key={r.ticker} r={r} />)}</ul>}
+          {showOne && <ul className="mt-2 space-y-2">{oneQ.map((r) => <Row key={r.ticker} r={r} />)}</ul>}
         </section>
       )}
       <p className="mt-6 text-[11px] text-muted">Public float $100M–$2B at some mid-year since 2022, annual revenue under $25M or none, average daily dollar volume over $1M. Prices, FINRA short interest (twice a month, lagged) and SEC filings. General information, the same for every subscriber — not personalized investment advice.</p>

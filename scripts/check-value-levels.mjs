@@ -203,6 +203,7 @@ ok('since the report: shares +10%, debt +50% at the latest quarter', ch && Math.
 ok('small moves are not flagged', changeSinceReport(companyFundamentals(withDei({ ...base, LongTermDebt: ['USD', [inst(2026, 1000), { end: '2026-09-30', val: 1100, form: '10-Q', filed: '2026-11-05' }]] },
   [cov('2026-01-31', 100, '2026-02-20'), cov('2026-10-31', 103, '2026-11-05')]), '2026-12-01')) === null)
 ok('only the moves past the thresholds are filled in', (() => { const c = changeSinceReport(companyFundamentals(withDei(base, [cov('2026-01-31', 100, '2026-02-20'), cov('2026-10-31', 112, '2026-11-05')]), '2026-12-01')); return c && c.debt === null && c.shares > 0.11 })())
+ok('shares the levels use vs the latest cover: a deal closed before the 10-K was filed still counts (GPN)', (() => { const c = changeSinceReport(companyFundamentals(withDei(base, [cov('2026-01-31', 116, '2026-02-20'), cov('2026-10-31', 110, '2026-11-05')]), '2026-12-01')); return c && Math.abs(c.shares - 0.1) < 1e-9 })())
 ok('a split after the report is not new shares', changeSinceReport(applySplits(companyFundamentals(withDei(base, [cov('2026-01-31', 100, '2026-02-20'), cov('2026-10-31', 400, '2026-11-05')]), '2026-12-01'), [{ date: '2026-06-01', ratio: 4 }])) === null)
 ok('no later filing → nothing', changeSinceReport(companyFundamentals(withDei(base, [cov('2026-01-31', 100, '2026-02-20')]), '2026-12-01')) === null && changeSinceReport(null) === null && SINCE.shares === 0.08)
 

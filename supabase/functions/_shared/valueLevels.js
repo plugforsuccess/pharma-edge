@@ -251,7 +251,7 @@ export function companyFundamentals(facts, asOf) {
   // file for the year = unknown (the debt check reads "no data"), not zero.
   const debt = debtAt(facts, end, asOf)
   // What has moved since this report (owner, 2026-12-04, after GPN bought Worldpay):
-  // the cover share count filed with the 10-K against the latest cover, and debt
+  // the shares the levels divide by against the latest cover count, and debt
   // at the latest quarter-end against debt at the fiscal year end.
   const baseCover = covers.filter((x) => x.filed >= last.filed && Date.parse(x.filed) - Date.parse(last.filed) <= 120 * DAY)
     .sort((a, b) => a.filed.localeCompare(b.filed))[0] ?? null
@@ -260,8 +260,11 @@ export function companyFundamentals(facts, asOf) {
   const disposal = disposalSince(facts, { end, filed: last.filed, asOf, equity: instantAt(facts, T.equity, 'USD', end, asOf) })
   const since = {
     disposal,
-    sharesBase: baseCover?.val ?? null, sharesBaseFiled: baseCover?.filed ?? null,
-    sharesNow: nowCover && baseCover && nowCover.filed > baseCover.filed ? nowCover.val : null, sharesNowFiled: nowCover?.filed ?? null,
+    // The base is the count the per-share levels divide by (the fiscal year's
+    // weighted average): GPN closed Worldpay after its year end but before the
+    // 10-K was filed, so the 10-K's own cover count already held the new shares.
+    sharesBase: sh?.val > 0 ? sh.val : baseCover?.val ?? null, sharesBaseFiled: sh?.val > 0 ? (sh.filed ?? last.filed) : baseCover?.filed ?? null,
+    sharesNow: nowCover && nowCover.filed >= last.filed ? nowCover.val : null, sharesNowFiled: nowCover?.filed ?? null,
     debtBase: debt, debtNow: debtNow?.val ?? null, debtEnd: debtNow?.end ?? null,
   }
   return {
