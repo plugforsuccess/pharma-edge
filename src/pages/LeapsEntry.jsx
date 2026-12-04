@@ -568,11 +568,12 @@ export default function LeapsEntry() {
           <div className="min-w-0 md:order-1">
             {/* A Stopped-believing stock (scanned pre-revenue name) shows the loser rules, not the
                 Leaders rule it can't meet (owner, 2026-11-14). Nothing until the row has loaded. */}
+            {/* Value levels lead (owner, 2026-12-04: "that card needs to be prioritized"). */}
+            {!isIndex && <ValueLevels f={fundamentals} close={bars[bars.length - 1]?.c ?? null} low={low52} own={ownR} peers={peerR} />}
             {!SUITE && !isIndex && riskRows !== undefined && (!fromValue || scanned) && (scanned
               ? <LoserPanel row={riskRows[ticker]} bars={bars} owner={!!profile?.is_admin} />
               : <LeaderPanel traits={leaderNow} close={bars[bars.length - 1]?.c} asOf={bars[bars.length - 1]?.t} spyLoading={spyBars === null} advanced={advanced} quality={quality} />)}
             {!isIndex && !scanned && riskRows?.[ticker] && <RiskFactList row={riskRows[ticker]} />}
-            {!isIndex && <ValueLevels f={fundamentals} close={bars[bars.length - 1]?.c ?? null} low={low52} own={ownR} peers={peerR} />}
             {!isIndex && !SUITE && <MilestoneLedger ticker={ticker} compact cashLine={cashLine(riskRows?.[ticker] ?? null)} />}
             {SUITE && <StatusPanel s={s} model={model} params={params} suite={suite} dailySuite={dailySuite} confirmDays={confirmDays} tfLabel={SUITE_TIMEFRAMES[suiteTf].label.toLowerCase()} conf={conf} pool={pool} trend={trend} metrics={data?.metrics ?? null} />}
             {SUITE && <SuitePanel pack={suitePack} failed={suiteData?.error && suiteData.tf === suiteTf} tf={suiteTf} holdings={holdings} onJump={jumpPeriod} onOpenPane={setExpanded}

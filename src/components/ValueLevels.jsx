@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import { Check, Minus, X } from 'lucide-react'
-import { VALUE, valueLevels, valueRatios, valueChecks, shareAbove, changeSinceReport } from '../utils/valueLevels'
+import { VALUE, valueLevels, valueRatios, valueChecks, shareAbove, changeSinceReport, impliedGrowth } from '../utils/valueLevels'
 
 // The entry chart's Value levels card (owner, 2026-12-02: "I need to know what
 // these fundamental levels for every stock"): the prices a company's own
@@ -166,6 +166,24 @@ function PeerRange({ peers, r, close }) {
   )
 }
 
+// What the price expects: the cash-flow growth today's multiple needs.
+const g100 = (x) => `${x >= 0 ? '' : '−'}${Math.abs(x * 100).toFixed(0)}%`
+function PricedFor({ pfcf }) {
+  const g = impliedGrowth(pfcf)
+  if (!g) return null
+  const line = (x) => (x >= 0.005 ? `grow ${g100(x)} a year` : x <= -0.005 ? `shrink ${g100(-x).replace('−', '')} a year` : 'stay about the same')
+  return (
+    <div className="px-5 py-4 border-t border-hairline">
+      <div className="text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">What the price expects</div>
+      <div className="mt-1.5 text-[17px] leading-6 font-semibold text-fg">
+        Cash flow has to {line(g.flat)} for {g.years} years just to hold this price
+      </div>
+      <div className="mt-1 text-sm text-subtle">For a 10% a year return: {line(g.withReturn)}.</div>
+      <div className="mt-1 text-[11px] text-muted">Assumes it trades at {g.endMultiple}× cash flow in {g.years} years, a typical multiple for a mature company. Arithmetic, not a forecast.</div>
+    </div>
+  )
+}
+
 export default function ValueLevels({ f, close, low, own = null, peers = null }) {
   const levels = valueLevels(f, { close, low: low?.price ?? null })
   const r = valueRatios(f, close)
@@ -197,6 +215,7 @@ export default function ValueLevels({ f, close, low, own = null, peers = null })
           {r.pb != null && <> · {r.pb.toFixed(2)}× book</>}
         </div>
       </div>
+      <PricedFor pfcf={r.pfcf} />
       <SinceReport f={f} />
       {levels.length > 0 && (
         <ul className="border-t border-hairline divide-y divide-hairline">

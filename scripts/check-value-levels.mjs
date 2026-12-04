@@ -1,5 +1,5 @@
 // npm run valuelevels:check — src/utils/valueLevels.js
-import { changeSinceReport, SINCE, companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, isFinancialFacts, ownRange, shareAbove, peerRow, peerRange, cashPosition, VALUE, OWN, PEER } from '../src/utils/valueLevels.js'
+import { changeSinceReport, SINCE, companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, isFinancialFacts, ownRange, shareAbove, peerRow, peerRange, cashPosition, impliedGrowth, VALUE, OWN, PEER } from '../src/utils/valueLevels.js'
 let pass = 0, fail = 0
 const ok = (name, cond) => { if (cond) pass++; else { fail++; console.log('FAIL', name) } }
 const close = (a, b) => Math.abs(a - b) < 1e-9
@@ -217,5 +217,8 @@ const disc = companyFundamentals(co({ ...base, ...rev, DisposalGroupIncludingDis
 ok('a business newly reported as discontinued is flagged', changeSinceReport(disc)?.disposal?.how === 'discontinued')
 ok('discontinued already in the annual report is not new', changeSinceReport(companyFundamentals(co({ ...base, ...rev, DisposalGroupIncludingDiscontinuedOperationRevenue: ['USD', [fy(2026, 400), qx('2026-01-01', '2026-03-31', 100, '2026-05-01')]] }), '2026-12-01')) === null)
 ok('a small discontinued piece is not flagged', changeSinceReport(companyFundamentals(co({ ...base, ...rev, DisposalGroupIncludingDiscontinuedOperationRevenue: ['USD', [qx('2026-01-01', '2026-03-31', 5, '2026-05-01')]] }), '2026-12-01')) === null)
+{ const g = impliedGrowth(216); ok('priced for: 216× → ~24% a year flat, ~37% for a 10% return', Math.abs(g.flat - 0.240) < 0.002 && Math.abs(g.withReturn - 0.364) < 0.003) }
+{ const g = impliedGrowth(25); ok('priced for: 25× needs no growth for a flat price', Math.abs(g.flat) < 1e-9) }
+ok('priced for: no multiple → nothing', impliedGrowth(null) === null && impliedGrowth(-5) === null)
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)
