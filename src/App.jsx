@@ -34,6 +34,7 @@ const LeapsEntry = lazy(() => import('./pages/LeapsEntry'))
 const SignalRecord = lazy(() => import('./pages/SignalRecord'))
 const LeaderRecord = lazy(() => import('./pages/LeaderRecord'))
 const TapeScan = lazy(() => import('./pages/TapeScan'))
+const ValueList = lazy(() => import('./pages/ValueList'))
 const Taxes = lazy(() => import('./pages/Taxes'))
 const Bot = lazy(() => import('./pages/Bot'))
 const Leaps = lazy(() => import('./pages/Leaps'))
@@ -134,6 +135,7 @@ export default function App() {
             <Route path="charts/record" element={<SignalRecord />} />
             <Route path="charts/leader-record" element={<LeaderRecord />} />
             <Route path="charts/tape" element={<TapeScan />} />
+            <Route path="charts/value" element={<ValueList />} />
             <Route path="charts/entry" element={<LeapsEntry />} />
             <Route path="charts/entry/:ticker" element={<LeapsEntry />} />
             <Route path="taxes" element={<Taxes />} />

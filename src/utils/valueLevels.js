@@ -16,6 +16,9 @@
 //   valueChecks(f)                    the health checks (data only; the card writes the words)
 //   ownRange(f, bars)                 the stock against its own past 5 years (below)
 //   peerRow(f, close) / peerRange()   the stock against its industry group (below)
+//   cashPosition(facts, asOf)         cash per share for companies that burn cash (below)
+
+import { compactFacts, quarterlyOcfAt } from './fade.js'
 
 export const VALUE = Object.freeze({
   multiples: [15, 10],      // price lines at 15× and 10× free cash flow per share
@@ -35,18 +38,39 @@ export const VALUE = Object.freeze({
 // meaningless); at least a year of days with a multiple, else nothing is shown.
 export const OWN = Object.freeze({ lo: 0.05, hi: 0.95, minDays: 252, reports: 7 })
 
+// Cash per share (owner, 2026-12-04: "If a stock is pre revenue then what?" →
+// add it): a company that spends more cash than it makes has no cash-flow
+// level, so the card shows the cash in the bank per share instead — from the
+// latest balance sheet (10-Q or 10-K, so it moves every quarter) and the latest
+// share count on a filing's cover, beside what the latest quarter used. Shown
+// only when the latest year's free cash flow isn't positive; a profitable
+// company's cash is already inside its cash-flow levels. Cash = cash and
+// equivalents (the risk card's cash line, fade.js) plus short-term
+// investments on the same balance sheet.
+export const CASH = Object.freeze({
+  at: 0,           // "at" cash per share when the close is at or under it
+  staleDays: 200,  // a cover share count filed this long before the balance sheet isn't used
+})
+
 const DAY = 86400e3
+const SCALE_SLIP = 1000 // a share count this many times under the cover count was tagged in thousands / millions
 // The SEC readers below mirror quality.js (same tags, same point-in-time rules)
 // and are kept here rather than imported: a change to quality.js re-ranks the
 // production Leaders list from a feature branch (confluence-rank.yml), which a
 // chart overlay should never trigger. Keep the two in step.
 const TAGS = {
   ocf: ['NetCashProvidedByUsedInOperatingActivities', 'NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'],
-  capex: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PaymentsForCapitalImprovements'],
+  // quality.js reads the first three. Oil producers and REITs tag their capital
+  // spending under their own names; without them COP and KRC read operating
+  // cash flow as free cash flow (2026-12-04).
+  capex: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PaymentsForCapitalImprovements',
+    'PaymentsToAcquireOilAndGasPropertyAndEquipment', 'PaymentsToAcquireOilAndGasProperty', 'PaymentsToExploreAndDevelopOilAndGasProperties',
+    'PaymentsToDevelopRealEstateAssets', 'PaymentsToAcquireAndDevelopRealEstate'],
   debtTotal: ['LongTermDebt'],
   debtNoncurrent: ['LongTermDebtNoncurrent'],
   debtCurrent: ['LongTermDebtCurrent'],
   shares: ['WeightedAverageNumberOfDilutedSharesOutstanding'],
+  shortTerm: ['ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'],
 }
 const isAnnualForm = (f) => /^10-K/.test(f ?? '')
 // Every fact across the tags, each marked with its tag's priority (0 = first).
@@ -111,12 +135,24 @@ export function companyFundamentals(facts, asOf) {
   const ocfS = annualSeries(facts, TAGS.ocf, 'USD', asOf)
   if (!ocfS.length) return { known: false, why: 'no annual report' }
   const capS = annualSeries(facts, TAGS.capex, 'USD', asOf)
-  const fcfOf = (o) => o.val - Math.abs(near(capS, o.end)?.val ?? 0)
+  // No capital spending on file for the year → free cash flow unknown (null),
+  // never operating cash flow passed off as free cash flow.
+  const fcfOf = (o) => { const c = near(capS, o.end); return c ? o.val - Math.abs(c.val) : null }
   const last = ocfS[ocfS.length - 1]
   const end = last.end
   // Shares for this fiscal year only — an older count would misprice every level.
-  const shS = annualSeries(facts, TAGS.shares, 'shares', asOf)
-  const sh = near(shS, end)
+  // Some filers tag the count in millions (MCD's 2025 10-K: 716.8 "shares").
+  // A count a thousand times smaller than the company's own cover count is a
+  // tagging slip: it's dropped and that 10-K's cover count stands in.
+  const covers = (compactFacts(facts).sharesOut ?? []).filter((x) => x.filed <= asOf && x.val > 0)
+  const coverMax = covers.reduce((m, x) => Math.max(m, x.val), 0)
+  const shS = annualSeries(facts, TAGS.shares, 'shares', asOf).filter((x) => !(coverMax > 0 && x.val * SCALE_SLIP < coverMax))
+  let sh = near(shS, end)
+  if (!sh) {
+    const cover = covers.filter((x) => x.filed >= last.filed && Date.parse(x.filed) - Date.parse(last.filed) <= 120 * DAY)
+      .sort((a, b) => a.filed.localeCompare(b.filed))[0]
+    if (cover) sh = { val: cover.val, filed: cover.filed }
+  }
   const firsts = firstFiledByEnd(facts, TAGS.ocf, 'USD', asOf)
   const sbc = near(annualSeries(facts, T.sbc, 'USD', asOf), end)?.val ?? null
   const fcf = fcfOf(last)
@@ -127,16 +163,37 @@ export function companyFundamentals(facts, asOf) {
     kind: isFinancialFacts(facts) ? 'financial' : 'company',
     end, filed: last.filed,
     shares: sh?.val > 0 ? sh.val : null, sharesFiled: sh?.filed ?? null,
-    fcf, sbc, fcfAfterPay: sbc == null ? null : fcf - Math.abs(sbc),
+    fcf, sbc, fcfAfterPay: sbc == null || fcf == null ? null : fcf - Math.abs(sbc),
     netIncome: near(annualSeries(facts, T.netIncome, 'USD', asOf), end)?.val ?? null,
     equity: instantAt(facts, T.equity, 'USD', end, asOf),
     debt,
+    cash: cashPosition(facts, asOf),
     years: ocfS.slice(-4).map((o) => ({ end: o.end, fcf: fcfOf(o) })),
     history: ocfS.slice(-OWN.reports).map((o) => {
       const s = near(shS, o.end)
       return { end: o.end, from: firsts.get(o.end) ?? o.filed, fcf: fcfOf(o), equity: instantAt(facts, T.equity, 'USD', o.end, asOf), shares: s?.val > 0 ? s.val : null, sharesFiled: s?.filed ?? null }
     }),
   }
+}
+
+// → { cash, end, filed, burn (latest quarter's operating cash flow, negative = used),
+//     sharesOut, sharesOutFiled } from filings by asOf; null without a cash figure.
+export function cashPosition(facts, asOf) {
+  const fin = compactFacts(facts)
+  const pick = (rows) => (rows ?? []).filter((r) => r.filed <= asOf)
+    .reduce((b, r) => (!b || r.end > b.end || (r.end === b.end && r.filed > b.filed) ? r : b), null)
+  const c = pick(fin.cash)
+  if (!c || !(c.val >= 0)) return null
+  // Short-term investments on the same balance sheet count too (many cash
+  // burners hold most of their money in Treasuries, not "cash").
+  const sti = instantAt(facts, TAGS.shortTerm, 'USD', c.end, asOf)
+  const stiEnd = sti == null ? null : factsFor(facts, TAGS.shortTerm, 'USD').some((f) => !f.start && f.end === c.end && f.filed <= asOf)
+  const invest = stiEnd && sti > 0 ? sti : 0
+  // A cover share count from long before this balance sheet is stale (a
+  // company can stop tagging it); fall back to the annual report's count.
+  let so = pick(fin.sharesOut)
+  if (so && Date.parse(c.filed) - Date.parse(so.filed) > CASH.staleDays * DAY) so = null
+  return { cash: c.val + invest, cashOnly: c.val, investments: invest || null, end: c.end, filed: c.filed, burn: quarterlyOcfAt(fin, asOf), sharesOut: so?.val ?? null, sharesOutFiled: so?.filed ?? null }
 }
 
 // A split after the report was filed changes the share count the report shows
@@ -154,8 +211,13 @@ export function applySplits(f, splits) {
     changed = true
     return { ...h, shares: h.shares * k }
   })
+  // The cover's share count is on the basis of the day that filing reached the SEC.
+  const cp = f.cash
+  const kc = cp?.sharesOut > 0 ? factorSince(cp.sharesOutFiled ?? cp.filed) : 1
+  if (kc !== 1) changed = true
   if (!changed) return f
-  return { ...f, ...(factor !== 1 ? { shares: f.shares * factor, splitFactor: factor } : {}), ...(f.history ? { history } : {}) }
+  return { ...f, ...(factor !== 1 ? { shares: f.shares * factor, splitFactor: factor } : {}), ...(f.history ? { history } : {}),
+    ...(kc !== 1 ? { cash: { ...cp, sharesOut: cp.sharesOut * kc } } : {}) }
 }
 
 // The lowest low of the last 252 daily bars → { price, t } (null without bars).
@@ -170,12 +232,17 @@ const perShare = (x, f) => (x != null && f?.shares > 0 ? x / f.shares : null)
 // Per-share figures and the price multiples (null where they don't apply:
 // no cash-flow figures for banks and insurers, no multiple on a negative base).
 export function valueRatios(f, close = null) {
-  if (!f?.known) return { fps: null, fpsAfterPay: null, bvps: null, pfcf: null, pb: null }
+  if (!f?.known) return { fps: null, fpsAfterPay: null, bvps: null, pfcf: null, pb: null, cps: null, burnps: null }
   const company = f.kind === 'company'
   const fps = company ? perShare(f.fcf, f) : null
   const bvps = perShare(f.equity, f)
+  // Cash per share: the latest cover's share count, else the annual report's.
+  const cp = company ? f.cash : null
+  const csh = cp?.sharesOut > 0 ? cp.sharesOut : f.shares > 0 ? f.shares : null
+  const cps = cp && csh ? cp.cash / csh : null
+  const burnps = cp?.burn != null && csh ? -cp.burn / csh : null
   return {
-    fps, bvps,
+    fps, bvps, cps, burnps,
     fpsAfterPay: company ? perShare(f.fcfAfterPay, f) : null,
     pfcf: close > 0 && fps > 0 ? close / fps : null,
     pb: close > 0 && bvps > 0 ? close / bvps : null,
@@ -186,11 +253,12 @@ export function valueRatios(f, close = null) {
 // last close is at or under the level (book: within 1.2×; low: within 5%);
 // gap = how far the close sits above (+) or below (−) the level.
 export function valueLevels(f, { close = null, low = null } = {}, p = VALUE) {
-  const { fps, bvps } = valueRatios(f, close)
+  const { fps, bvps, cps } = valueRatios(f, close)
   const out = []
   if (fps > 0) for (const m of p.multiples) out.push({ key: `cf${m}`, label: `${m}× cash flow`, price: fps * m, at: close != null && close <= fps * m })
   if (bvps > 0) out.push({ key: 'book', label: 'Book value', price: bvps, at: close != null && close <= bvps * p.bookAt })
   if (low > 0) out.push({ key: 'low', label: '52-week low', price: low, at: close != null && close <= low * (1 + p.lowAt) })
+  if (f?.known && f.kind === 'company' && f.fcf != null && f.fcf <= 0 && cps > 0) out.push({ key: 'cash', label: 'Cash per share', price: cps, at: close != null && close <= cps * (1 + CASH.at) })
   return out.map((l) => ({ ...l, gap: close > 0 ? close / l.price - 1 : null })).sort((a, b) => b.price - a.price)
 }
 
@@ -205,16 +273,17 @@ export function valueChecks(f, p = VALUE) {
   if (f.kind === 'financial') return [profit, { key: 'equity', ok: f.equity == null ? null : f.equity > 0, equity: f.equity }]
   const ys = f.years ?? []
   const n = ys.length
-  const avg3 = n >= 3 ? ys.slice(-3).reduce((a, y) => a + y.fcf, 0) / 3 : null
+  const known = f.fcf != null && ys.every((y) => y.fcf != null)
+  const avg3 = known && n >= 3 ? ys.slice(-3).reduce((a, y) => a + y.fcf, 0) / 3 : null
   const base = n >= 3 ? ys[0] : null // 3 fiscal years before the latest (2 when only 3 are on file)
   const positive = ys.filter((y) => y.fcf > 0).length
   const de = f.equity > 0 ? (f.debt ?? 0) / f.equity : null
-  const backing = f.netIncome > 0 ? f.fcf / f.netIncome : null
+  const backing = f.netIncome > 0 && f.fcf != null ? f.fcf / f.netIncome : null
   return [
     { key: 'cash', ok: avg3 == null ? null : f.fcf > 0 && avg3 > 0, fcf: f.fcf, avg3 },
-    { key: 'growth', ok: base == null ? null : f.fcf > base.fcf && positive >= Math.min(p.positiveYearsMin, n), base: base?.fcf ?? null, baseEnd: base?.end ?? null, positive, n },
+    { key: 'growth', ok: base == null || !known ? null : f.fcf > base.fcf && positive >= Math.min(p.positiveYearsMin, n), base: base?.fcf ?? null, baseEnd: base?.end ?? null, positive, n },
     { key: 'debt', ok: f.equity == null ? null : f.equity > 0 && de < p.debtToEquityMax, ratio: de, negativeEquity: f.equity != null && f.equity <= 0 },
-    { key: 'backing', ok: f.netIncome == null ? null : f.netIncome > 0 && backing >= p.cashPerProfitMin, ratio: backing, netIncome: f.netIncome },
+    { key: 'backing', ok: f.netIncome == null || f.fcf == null ? null : f.netIncome > 0 && backing >= p.cashPerProfitMin, ratio: backing, netIncome: f.netIncome },
   ]
 }
 

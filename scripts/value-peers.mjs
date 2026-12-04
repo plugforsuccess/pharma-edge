@@ -17,7 +17,7 @@ import { createClient } from '@supabase/supabase-js'
 import { CHART_TICKERS } from '../src/lib/chartTickers.js'
 import { isFund } from '../src/utils/quality.js'
 import { THEMES, themeOf, returnsByDate } from '../src/utils/themes.js'
-import { peerRow, peerRange, PEER } from '../src/utils/valueLevels.js'
+import { peerRow, peerRange, PEER, valueLevels, valueRatios, valueChecks, yearLow, ownRange, shareAbove } from '../src/utils/valueLevels.js'
 import { dailyBars, mapLimit, sources } from './lib/marketData.mjs'
 
 const DRY = /^(1|true)$/i.test(process.env.DRY_RUN ?? '')
@@ -42,7 +42,7 @@ await mapLimit(tickers, 4, async (tk) => {
   try {
     const bars = await dailyBars(tk)
     const last = bars.at(-1)
-    if (bars.length >= 60 && last?.c > 0) priced.set(tk, { close: last.c, asOf: String(last.t), theme: themeOf(tk, bars, fundReturns) })
+    if (bars.length >= 60 && last?.c > 0) priced.set(tk, { close: last.c, asOf: String(last.t), theme: themeOf(tk, bars, fundReturns), low: yearLow(bars)?.price ?? null, spark: bars.slice(-63).map((b) => +b.c.toFixed(4)), bars })
   } catch (e) { /* counted below */ }
 })
 console.log(`priced ${priced.size} of ${tickers.length} (Yahoo ${sources.yahoo} / edge ${sources.edge}) · funds ${fundReturns.size} of ${THEMES.length}`)
@@ -67,7 +67,19 @@ await mapLimit([...priced.keys()], 2, async (tk) => {
     const f = await fundamentals(tk)
     const row = peerRow(f, p.close)
     if (!row) { if (!f.known) skipped.unknown++; else skipped.splits++; return }
-    rows.push({ ticker: tk, grp: p.theme?.name ?? null, ...row, close: p.close, as_of: p.asOf })
+    // The value list (owner, 2026-12-04): every level and which ones the close is at or under.
+    const levels = valueLevels(f, { close: p.close, low: p.low })
+    const checks = valueChecks(f).filter((c) => c.ok != null)
+    // Far above (owner, 2026-12-04): today's multiple against its own 5 years.
+    const own = ownRange(f, p.bars)
+    const ownAbove = own?.metric === 'cf' && row.pfcf > 0 ? shareAbove(own, row.pfcf) : null
+    p.bars = null // free the bars once used
+    rows.push({ ticker: tk, grp: p.theme?.name ?? null, ...row, close: p.close, as_of: p.asOf,
+      low52: p.low, cps: valueRatios(f, p.close).cps, spark: p.spark,
+      levels: levels.map((l) => ({ key: l.key, label: l.label, price: +l.price.toFixed(4), at: l.at, gap: l.gap == null ? null : +l.gap.toFixed(4) })),
+      at_levels: levels.filter((l) => l.at).map((l) => l.key),
+      checks_met: checks.filter((c) => c.ok).length, checks_n: checks.length,
+      own_above: ownAbove == null ? null : +(1 - ownAbove).toFixed(4), own_high: own?.metric === 'cf' ? +own.high.toFixed(2) : null })
   } catch (e) {
     skipped.failed++
     firstError ??= e.message
@@ -76,6 +88,20 @@ await mapLimit([...priced.keys()], 2, async (tk) => {
     if (done === 8 && skipped.failed === 8) stop(`value-levels isn't answering (${firstError}) — it ships with the Value levels pull request and needs the Supabase project running.`)
   }
 }, 250)
+// Share of its group with a lower cash-flow multiple (itself left out; 6+ peers).
+{
+  const byGrp = new Map()
+  for (const r of rows) if (r.grp && r.kind === 'company' && r.pfcf > 0) { if (!byGrp.has(r.grp)) byGrp.set(r.grp, []); byGrp.get(r.grp).push(r.pfcf) }
+  for (const r of rows) {
+    const g = r.grp && r.kind === 'company' && r.pfcf > 0 ? byGrp.get(r.grp) : null
+    const others = g ? g.length - 1 : 0
+    r.grp_above = others >= PEER.min ? +((g.filter((m) => m < r.pfcf).length) / others).toFixed(4) : null
+  }
+}
+const above = rows.filter((r) => [r.own_above >= 0.95, r.grp_above >= 0.9, r.pfcf >= 40].filter(Boolean).length >= 2)
+console.log(`far above (2+ of own top 5% / group top 10% / 40x): ${above.length} · ${above.slice(0, 25).map((r) => `${r.ticker}[${Math.round(r.pfcf)}x own ${r.own_above == null ? '—' : Math.round(r.own_above * 100)} grp ${r.grp_above == null ? '—' : Math.round(r.grp_above * 100)}]`).join(' ')}`)
+const under = rows.filter((r) => r.at_levels.some((k) => k !== 'low'))
+console.log(`at or under a company level: ${under.length} · ${under.slice(0, 25).map((r) => `${r.ticker}[${r.at_levels.join('+')} ${r.checks_met}/${r.checks_n}]`).join(' ')}`)
 console.log(`rows ${rows.length} · no annual report / not a filer ${skipped.unknown} · split history unchecked ${skipped.splits} · failed ${skipped.failed}${firstError ? ` (first: ${firstError})` : ''}`)
 
 // 3. Report by group.

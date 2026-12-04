@@ -1,5 +1,5 @@
 // npm run valuelevels:check — src/utils/valueLevels.js
-import { companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, isFinancialFacts, ownRange, shareAbove, peerRow, peerRange, VALUE, OWN, PEER } from '../src/utils/valueLevels.js'
+import { companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, isFinancialFacts, ownRange, shareAbove, peerRow, peerRange, cashPosition, VALUE, OWN, PEER } from '../src/utils/valueLevels.js'
 let pass = 0, fail = 0
 const ok = (name, cond) => { if (cond) pass++; else { fail++; console.log('FAIL', name) } }
 const close = (a, b) => Math.abs(a - b) < 1e-9
@@ -130,6 +130,51 @@ ok('rank within the group', shareAbove(pr, 9) > 0.85 && shareAbove(pr, 30) === 0
 ok('under 6 peers with a multiple → nothing shown', peerRange(withSelf.slice(0, 5), { ticker: 'SELF', metric: 'cf', base: 5 }) === null && peerRange([], { ticker: 'SELF', metric: 'cf', base: 5 }) === null && peerRange(withSelf, { ticker: 'SELF', metric: 'book', base: 40 }) === null)
 const banks = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5].map((m, i) => ({ ticker: `B${i}`, kind: 'financial', pfcf: null, pb: m }))
 ok('banks compare on price-to-book', (() => { const b = peerRange(banks, { ticker: 'B9', metric: 'book', base: 40 }); return b && b.n === 7 && b.mid === 1.1 && close(b.levels[1].price, 44) && b.levels[1].label === 'Group typical 1.1× book' })())
+
+// Cash per share (pre-revenue): burns cash, so no cash-flow lines; cash per share
+// from the latest balance sheet (a 10-Q) and the latest cover share count.
+const q = (end, val, filed, form = '10-Q') => ({ end, val, form, filed })
+const dur = (start, end, val, filed, form = '10-Q') => ({ start, end, val, form, filed })
+const burner = co({
+  ...base,
+  NetCashProvidedByUsedInOperatingActivities: ['USD', [...years([-300, -350, -400, -500]),
+    dur('2026-01-01', '2026-03-31', -120, '2026-05-05'), dur('2026-01-01', '2026-06-30', -250, '2026-08-05')]],
+  CashAndCashEquivalentsAtCarryingValue: ['USD', [inst(2026, 2000), q('2026-03-31', 1800, '2026-05-05'), q('2026-06-30', 1600, '2026-08-05')]],
+  StockholdersEquity: ['USD', [inst(2026, 1500)]],
+})
+burner.facts.dei = { EntityCommonStockSharesOutstanding: { units: { shares: [{ end: '2026-04-30', val: 160, filed: '2026-05-05' }, { end: '2026-07-31', val: 200, filed: '2026-08-05' }] } } }
+const pf = companyFundamentals(burner, '2026-09-01')
+ok('short-term investments on the same balance sheet count', (() => { const b2 = co({ ...burner.facts['us-gaap'] && {}, ...Object.fromEntries(Object.entries(burner.facts['us-gaap']).map(([k, v]) => [k, [Object.keys(v.units)[0], Object.values(v.units)[0]]])), ShortTermInvestments: ['USD', [q('2026-06-30', 400, '2026-08-05'), q('2026-03-31', 999, '2026-05-05')]] }); b2.facts.dei = burner.facts.dei; const x = companyFundamentals(b2, '2026-09-01').cash; return x.cash === 2000 && x.cashOnly === 1600 && x.investments === 400 })())
+ok('investments from another date are not added', (() => { const b3 = co({ ...Object.fromEntries(Object.entries(burner.facts['us-gaap']).map(([k, v]) => [k, [Object.keys(v.units)[0], Object.values(v.units)[0]]])), ShortTermInvestments: ['USD', [q('2026-03-31', 999, '2026-05-05')]] }); b3.facts.dei = burner.facts.dei; return companyFundamentals(b3, '2026-09-01').cash.cash === 1600 })())
+ok('a stale cover share count is dropped', (() => { const b4 = co(Object.fromEntries(Object.entries(burner.facts['us-gaap']).map(([k, v]) => [k, [Object.keys(v.units)[0], Object.values(v.units)[0]]]))); b4.facts.dei = { EntityCommonStockSharesOutstanding: { units: { shares: [{ end: '2022-02-01', val: 9, filed: '2022-02-28' }] } } }; const x = companyFundamentals(b4, '2026-09-01'); return x.cash.sharesOut === null && close(valueRatios(x, 6).cps, 1600 / 100) })())
+ok('cash position: latest 10-Q cash, quarter burn, cover shares', pf.cash && pf.cash.cash === 1600 && pf.cash.end === '2026-06-30' && pf.cash.burn === -130 && pf.cash.sharesOut === 200)
+ok('point in time: before the Aug 10-Q, the May one', (() => { const p2 = companyFundamentals(burner, '2026-06-01'); return p2.cash.cash === 1800 && p2.cash.burn === -120 && p2.cash.sharesOut === 160 })())
+const pcr = valueRatios(pf, 6)
+ok('cash per share uses the cover share count', close(pcr.cps, 8) && close(pcr.burnps, 0.65))
+const plv = valueLevels(pf, { close: 6, low: 5 })
+ok('burner: no cash-flow lines, a cash-per-share line', !plv.some((l) => l.key.startsWith('cf')) && plv.some((l) => l.key === 'cash' && close(l.price, 8) && l.at === true))
+ok('profitable company: no cash-per-share line', !valueLevels(f, { close: 50, low: 40 }).some((l) => l.key === 'cash'))
+ok('no cash figure → no cash position', cashPosition(co(base), '2026-06-01') === null)
+const pfSplit = applySplits(pf, [{ date: '2026-08-20', ratio: 2 }])
+ok('split after the cover restates its share count', pfSplit.cash.sharesOut === 400 && close(valueRatios(pfSplit, 3).cps, 4))
+ok('split before the cover leaves it', applySplits(pf, [{ date: '2026-08-01', ratio: 2 }]).cash.sharesOut === 200)
+ok('bank: no cash-per-share line', (() => { const b = companyFundamentals(co({ ...base, Deposits: ['USD', [inst(2026, 90000)]], CashAndCashEquivalentsAtCarryingValue: ['USD', [inst(2026, 500)]], NetCashProvidedByUsedInOperatingActivities: ['USD', years([-1, -1, -1, -1])] }), '2026-06-01'); return !valueLevels(b, { close: 10 }).some((l) => l.key === 'cash') })())
+
+// A share count tagged in millions (MCD 2025: 716.8) is dropped; the 10-K cover count stands in.
+const mcd = co({ ...base, WeightedAverageNumberOfDilutedSharesOutstanding: ['shares', [...years([100e6, 100e6, 100e6]), fy(2026, 100)]] })
+ok('without a cover count the slip can\'t be seen', companyFundamentals(mcd, '2026-06-01').shares === 100)
+mcd.facts.dei = { EntityCommonStockSharesOutstanding: { units: { shares: [{ end: '2026-01-31', val: 99e6, filed: '2026-02-20' }] } } }
+const mf = companyFundamentals(mcd, '2026-06-01')
+ok('a count tagged in millions is dropped; the 10-K cover count stands in', mf.shares === 99e6 && mf.sharesFiled === '2026-02-20')
+ok('the history keeps the good years', mf.history.filter((h) => h.shares === 100e6).length === 3)
+
+// No capital spending on file → free cash flow unknown, not operating cash flow.
+const noCap = { ...base }; delete noCap.PaymentsToAcquirePropertyPlantAndEquipment
+const nc = companyFundamentals(co(noCap), '2026-06-01')
+ok('no capex → fcf unknown', nc.fcf === null && nc.years.every((y) => y.fcf === null) && nc.fcfAfterPay === null)
+ok('no capex → no cash-flow or cash lines', !valueLevels(nc, { close: 50, low: 40 }).some((l) => l.key.startsWith('cf') || l.key === 'cash'))
+ok('no capex → cash-flow checks have no data', (() => { const c = byKey(valueChecks(nc)); return c.cash.ok === null && c.growth.ok === null && c.backing.ok === null && c.debt.ok === true })())
+ok('oil capex tag is read', companyFundamentals(co({ ...noCap, PaymentsToAcquireOilAndGasPropertyAndEquipment: ['USD', years([100, 100, 100, 100])] }), '2026-06-01').fcf === 500)
 
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

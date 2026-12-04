@@ -705,7 +705,7 @@ export default function LeapsEntry() {
                 <Key className="text-amber-300" glyph="●">Golden cross</Key>
                 {rejections && <Key className="text-rose-300" glyph="—">Ceiling: rejected from below</Key>}
                 {rejections && <Key className="text-green-400" glyph="—">Floor: rejected from above</Key>}
-                {valueOn && !isIndex && <Key className="text-amber-300" glyph="┄">Value level: cash flow, book value, 52-week low</Key>}
+                {valueOn && !isIndex && <Key className="text-amber-300" glyph="┄">Value level: cash flow, book value, 52-week low, cash per share</Key>}
                 {matches.length > 0 && <Key className="text-amber-200" glyph="━">Fib and value level within 3%</Key>}
                 {valueOn && !isIndex && (ownR || peerR) && <Key className="text-amber-200" glyph="┈">Own / Group: its multiple's past range, its group's typical</Key>}
                 <Key className="text-rose-300" glyph="●">Death cross</Key>
