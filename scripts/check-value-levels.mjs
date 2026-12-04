@@ -168,5 +168,13 @@ const mf = companyFundamentals(mcd, '2026-06-01')
 ok('a count tagged in millions is dropped; the 10-K cover count stands in', mf.shares === 99e6 && mf.sharesFiled === '2026-02-20')
 ok('the history keeps the good years', mf.history.filter((h) => h.shares === 100e6).length === 3)
 
+// No capital spending on file → free cash flow unknown, not operating cash flow.
+const noCap = { ...base }; delete noCap.PaymentsToAcquirePropertyPlantAndEquipment
+const nc = companyFundamentals(co(noCap), '2026-06-01')
+ok('no capex → fcf unknown', nc.fcf === null && nc.years.every((y) => y.fcf === null) && nc.fcfAfterPay === null)
+ok('no capex → no cash-flow or cash lines', !valueLevels(nc, { close: 50, low: 40 }).some((l) => l.key.startsWith('cf') || l.key === 'cash'))
+ok('no capex → cash-flow checks have no data', (() => { const c = byKey(valueChecks(nc)); return c.cash.ok === null && c.growth.ok === null && c.backing.ok === null && c.debt.ok === true })())
+ok('oil capex tag is read', companyFundamentals(co({ ...noCap, PaymentsToAcquireOilAndGasPropertyAndEquipment: ['USD', years([100, 100, 100, 100])] }), '2026-06-01').fcf === 500)
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

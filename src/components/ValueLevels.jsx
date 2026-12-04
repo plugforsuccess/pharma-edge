@@ -166,6 +166,7 @@ export default function ValueLevels({ f, close, low, own = null, peers = null })
     : !f.known ? WHY[f.why] ?? WHY['no annual report']
     : f.kind === 'financial' ? 'Banks and insurers show book value only: deposits and premiums run through their cash flow, so cash-flow levels don\'t apply.'
     : f.shares == null ? 'The latest annual report gives no share count, so per-share levels can\'t be worked out.'
+    : f.fcf == null ? 'No cash-flow levels: the latest annual report doesn\'t tag its capital spending in a form the app reads, so free cash flow can\'t be worked out.'
     : !(f.fcf > 0) ? `No cash-flow levels: the company spent more cash than it made in its latest fiscal year.${r.cps > 0 ? ' Cash per share shows what is in the bank for each share instead; it shrinks as the cash is spent.' : ''}`
     : null
   return (

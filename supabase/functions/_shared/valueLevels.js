@@ -61,7 +61,12 @@ const SCALE_SLIP = 1000 // a share count this many times under the cover count w
 // chart overlay should never trigger. Keep the two in step.
 const TAGS = {
   ocf: ['NetCashProvidedByUsedInOperatingActivities', 'NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'],
-  capex: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PaymentsForCapitalImprovements'],
+  // quality.js reads the first three. Oil producers and REITs tag their capital
+  // spending under their own names; without them COP and KRC read operating
+  // cash flow as free cash flow (2026-12-04).
+  capex: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PaymentsForCapitalImprovements',
+    'PaymentsToAcquireOilAndGasPropertyAndEquipment', 'PaymentsToAcquireOilAndGasProperty', 'PaymentsToExploreAndDevelopOilAndGasProperties',
+    'PaymentsToDevelopRealEstateAssets', 'PaymentsToAcquireAndDevelopRealEstate'],
   debtTotal: ['LongTermDebt'],
   debtNoncurrent: ['LongTermDebtNoncurrent'],
   debtCurrent: ['LongTermDebtCurrent'],
@@ -131,7 +136,9 @@ export function companyFundamentals(facts, asOf) {
   const ocfS = annualSeries(facts, TAGS.ocf, 'USD', asOf)
   if (!ocfS.length) return { known: false, why: 'no annual report' }
   const capS = annualSeries(facts, TAGS.capex, 'USD', asOf)
-  const fcfOf = (o) => o.val - Math.abs(near(capS, o.end)?.val ?? 0)
+  // No capital spending on file for the year → free cash flow unknown (null),
+  // never operating cash flow passed off as free cash flow.
+  const fcfOf = (o) => { const c = near(capS, o.end); return c ? o.val - Math.abs(c.val) : null }
   const last = ocfS[ocfS.length - 1]
   const end = last.end
   // Shares for this fiscal year only — an older count would misprice every level.
@@ -157,7 +164,7 @@ export function companyFundamentals(facts, asOf) {
     kind: isFinancialFacts(facts) ? 'financial' : 'company',
     end, filed: last.filed,
     shares: sh?.val > 0 ? sh.val : null, sharesFiled: sh?.filed ?? null,
-    fcf, sbc, fcfAfterPay: sbc == null ? null : fcf - Math.abs(sbc),
+    fcf, sbc, fcfAfterPay: sbc == null || fcf == null ? null : fcf - Math.abs(sbc),
     netIncome: near(annualSeries(facts, T.netIncome, 'USD', asOf), end)?.val ?? null,
     equity: instantAt(facts, T.equity, 'USD', end, asOf),
     debt,
@@ -252,7 +259,7 @@ export function valueLevels(f, { close = null, low = null } = {}, p = VALUE) {
   if (fps > 0) for (const m of p.multiples) out.push({ key: `cf${m}`, label: `${m}× cash flow`, price: fps * m, at: close != null && close <= fps * m })
   if (bvps > 0) out.push({ key: 'book', label: 'Book value', price: bvps, at: close != null && close <= bvps * p.bookAt })
   if (low > 0) out.push({ key: 'low', label: '52-week low', price: low, at: close != null && close <= low * (1 + p.lowAt) })
-  if (f?.known && f.kind === 'company' && !(f.fcf > 0) && cps > 0) out.push({ key: 'cash', label: 'Cash per share', price: cps, at: close != null && close <= cps * (1 + CASH.at) })
+  if (f?.known && f.kind === 'company' && f.fcf != null && f.fcf <= 0 && cps > 0) out.push({ key: 'cash', label: 'Cash per share', price: cps, at: close != null && close <= cps * (1 + CASH.at) })
   return out.map((l) => ({ ...l, gap: close > 0 ? close / l.price - 1 : null })).sort((a, b) => b.price - a.price)
 }
 
@@ -267,16 +274,17 @@ export function valueChecks(f, p = VALUE) {
   if (f.kind === 'financial') return [profit, { key: 'equity', ok: f.equity == null ? null : f.equity > 0, equity: f.equity }]
   const ys = f.years ?? []
   const n = ys.length
-  const avg3 = n >= 3 ? ys.slice(-3).reduce((a, y) => a + y.fcf, 0) / 3 : null
+  const known = f.fcf != null && ys.every((y) => y.fcf != null)
+  const avg3 = known && n >= 3 ? ys.slice(-3).reduce((a, y) => a + y.fcf, 0) / 3 : null
   const base = n >= 3 ? ys[0] : null // 3 fiscal years before the latest (2 when only 3 are on file)
   const positive = ys.filter((y) => y.fcf > 0).length
   const de = f.equity > 0 ? (f.debt ?? 0) / f.equity : null
-  const backing = f.netIncome > 0 ? f.fcf / f.netIncome : null
+  const backing = f.netIncome > 0 && f.fcf != null ? f.fcf / f.netIncome : null
   return [
     { key: 'cash', ok: avg3 == null ? null : f.fcf > 0 && avg3 > 0, fcf: f.fcf, avg3 },
-    { key: 'growth', ok: base == null ? null : f.fcf > base.fcf && positive >= Math.min(p.positiveYearsMin, n), base: base?.fcf ?? null, baseEnd: base?.end ?? null, positive, n },
+    { key: 'growth', ok: base == null || !known ? null : f.fcf > base.fcf && positive >= Math.min(p.positiveYearsMin, n), base: base?.fcf ?? null, baseEnd: base?.end ?? null, positive, n },
     { key: 'debt', ok: f.equity == null ? null : f.equity > 0 && de < p.debtToEquityMax, ratio: de, negativeEquity: f.equity != null && f.equity <= 0 },
-    { key: 'backing', ok: f.netIncome == null ? null : f.netIncome > 0 && backing >= p.cashPerProfitMin, ratio: backing, netIncome: f.netIncome },
+    { key: 'backing', ok: f.netIncome == null || f.fcf == null ? null : f.netIncome > 0 && backing >= p.cashPerProfitMin, ratio: backing, netIncome: f.netIncome },
   ]
 }
 
