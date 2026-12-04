@@ -54,6 +54,7 @@ export const CASH = Object.freeze({
 })
 
 const DAY = 86400e3
+const SCALE_SLIP = 1000 // a share count this many times under the cover count was tagged in thousands / millions
 // The SEC readers below mirror quality.js (same tags, same point-in-time rules)
 // and are kept here rather than imported: a change to quality.js re-ranks the
 // production Leaders list from a feature branch (confluence-rank.yml), which a
@@ -134,8 +135,18 @@ export function companyFundamentals(facts, asOf) {
   const last = ocfS[ocfS.length - 1]
   const end = last.end
   // Shares for this fiscal year only — an older count would misprice every level.
-  const shS = annualSeries(facts, TAGS.shares, 'shares', asOf)
-  const sh = near(shS, end)
+  // Some filers tag the count in millions (MCD's 2025 10-K: 716.8 "shares").
+  // A count a thousand times smaller than the company's own cover count is a
+  // tagging slip: it's dropped and that 10-K's cover count stands in.
+  const covers = (compactFacts(facts).sharesOut ?? []).filter((x) => x.filed <= asOf && x.val > 0)
+  const coverMax = covers.reduce((m, x) => Math.max(m, x.val), 0)
+  const shS = annualSeries(facts, TAGS.shares, 'shares', asOf).filter((x) => !(coverMax > 0 && x.val * SCALE_SLIP < coverMax))
+  let sh = near(shS, end)
+  if (!sh) {
+    const cover = covers.filter((x) => x.filed >= last.filed && Date.parse(x.filed) - Date.parse(last.filed) <= 120 * DAY)
+      .sort((a, b) => a.filed.localeCompare(b.filed))[0]
+    if (cover) sh = { val: cover.val, filed: cover.filed }
+  }
   const firsts = firstFiledByEnd(facts, TAGS.ocf, 'USD', asOf)
   const sbc = near(annualSeries(facts, T.sbc, 'USD', asOf), end)?.val ?? null
   const fcf = fcfOf(last)

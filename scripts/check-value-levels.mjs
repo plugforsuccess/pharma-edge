@@ -160,5 +160,13 @@ ok('split after the cover restates its share count', pfSplit.cash.sharesOut === 
 ok('split before the cover leaves it', applySplits(pf, [{ date: '2026-08-01', ratio: 2 }]).cash.sharesOut === 200)
 ok('bank: no cash-per-share line', (() => { const b = companyFundamentals(co({ ...base, Deposits: ['USD', [inst(2026, 90000)]], CashAndCashEquivalentsAtCarryingValue: ['USD', [inst(2026, 500)]], NetCashProvidedByUsedInOperatingActivities: ['USD', years([-1, -1, -1, -1])] }), '2026-06-01'); return !valueLevels(b, { close: 10 }).some((l) => l.key === 'cash') })())
 
+// A share count tagged in millions (MCD 2025: 716.8) is dropped; the 10-K cover count stands in.
+const mcd = co({ ...base, WeightedAverageNumberOfDilutedSharesOutstanding: ['shares', [...years([100e6, 100e6, 100e6]), fy(2026, 100)]] })
+ok('without a cover count the slip can\'t be seen', companyFundamentals(mcd, '2026-06-01').shares === 100)
+mcd.facts.dei = { EntityCommonStockSharesOutstanding: { units: { shares: [{ end: '2026-01-31', val: 99e6, filed: '2026-02-20' }] } } }
+const mf = companyFundamentals(mcd, '2026-06-01')
+ok('a count tagged in millions is dropped; the 10-K cover count stands in', mf.shares === 99e6 && mf.sharesFiled === '2026-02-20')
+ok('the history keeps the good years', mf.history.filter((h) => h.shares === 100e6).length === 3)
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)
