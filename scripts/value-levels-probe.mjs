@@ -64,6 +64,6 @@ for (const tk of tickers) {
   if (own) console.log(`  own range since ${own.since} (${own.days} days, ${(own.blank * 100).toFixed(0)}% blank): low ${own.low.toFixed(1)}× · typical ${own.mid.toFixed(1)}× · high ${own.high.toFixed(1)}× → ${own.levels.map((l) => px(l.price)).reverse().join(' / ')} · today lower than ${((shareAbove(own, own.metric === 'cf' ? r.pfcf : r.pb) ?? 0) * 100).toFixed(0)}% of days`)
   else console.log(`  own range: not available (${bars.length} bars)`)
   if (f.cash) console.log(`  cash ${usd(f.cash.cash)} at ${f.cash.end} · latest quarter OCF ${usd(f.cash.burn)} · cover shares ${f.cash.sharesOut == null ? '—' : (f.cash.sharesOut / 1e6).toFixed(1) + 'M'} (filed ${f.cash.sharesOutFiled ?? '—'}) → cash/share ${px(r.cps)} · used/share ${px(r.burnps)}`)
-  console.log(`  changed since report: ${JSON.stringify(changeSinceReport(f))}`)
+  console.log(`  changed since report: ${JSON.stringify(changeSinceReport(f))} · since ${JSON.stringify(f.since)}`)
   console.log(`  checks: ${valueChecks(f).map((c) => `${c.key} ${c.ok === true ? 'met' : c.ok === false ? 'NOT met' : 'no data'}`).join(' · ')}`)
 }
