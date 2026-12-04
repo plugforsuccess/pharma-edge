@@ -190,7 +190,7 @@ export const DAILY_ONLY_PANES = new Set(['ivr', 'ivhv', 'conf'])
 // A date row under every pane but the last (which has the chart's own axis).
 const DATE_ROW = 16
 
-export default function EntryChart({ bars, model, suite, conf = null, suiteLabel = null, panes, layers = [], onHover, onExpand, focus = null, fill = null, jump = null, tf = '1d', plain = false, range = null, style = 'candles', pins = null, fib = null, picking = false, onPick = null, priceFooter = null, valueLevels = null }) {
+export default function EntryChart({ bars, model, suite, conf = null, suiteLabel = null, panes, layers = [], onHover, onExpand, focus = null, fill = null, jump = null, tf = '1d', plain = false, range = null, style = 'candles', pins = null, fib = null, picking = false, onPick = null, priceFooter = null, valueLevels = null, clean = false }) {
   const iv = INTERVALS[tf] ?? INTERVALS['1d']
   const daily = tf === '1d'
   const box = useRef(null)
@@ -231,6 +231,9 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
     r.prim.setLevels(lv.length ? {
       from: null, font: r.font, labelBg: alpha(r.t.bg, 0.85),
       levels: lv.map((l) => {
+        // Where a Fib level and a value level line up (utils/fibValue.js): one bright
+        // solid line at the midpoint, over the two it joins.
+        if (l.key.startsWith('match')) return { price: l.price, kind: 'value', color: r.t.goldHi, labelColor: r.t.goldHi, dash: [], width: 2.5, text: `${l.label} ${fmt(l.price)}` }
         const own = l.key.startsWith('own') || l.key.startsWith('peer')
         return { price: l.price, kind: 'value', color: alpha(r.t.gold, own ? 0.4 : 0.7), labelColor: own ? r.t.goldHi : r.t.gold, dash: own ? [2, 4] : l.key === 'low' ? [1, 3] : [6, 4], width: 1, text: `${l.label} ${fmt(l.price)}` }
       }),
@@ -255,7 +258,7 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
   const footerIn = !!priceFooter && !focus && showPrice && shown.length > 1
   const priceH = PRICE_H + (footerIn ? FOOTER_H : 0)
   const height = fill ?? (showPrice ? priceH : 0) + (shown.length - (showPrice ? 1 : 0)) * SUB_H
-  const key = `${shown.join(',')}|${layers.join(',')}|${tf}|${style}`
+  const key = `${shown.join(',')}|${layers.join(',')}|${tf}|${style}|${clean ? 'clean' : ''}`
   // 20-bar average on whatever bars are drawn (daily, weekly, monthly, intraday).
   const s20 = useMemo(() => (bars?.length ? sma(bars.map((b) => b.c), 20) : []), [bars])
 
@@ -341,7 +344,7 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
       ? bars.map((b) => ({ time: b.t, value: b.c }))
       : bars.map((b) => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c })))
     // Volume bars along the bottom fifth of the price pane, coloured by the bar's direction.
-    if (bars.some((b) => b.v > 0)) {
+    if (!clean && bars.some((b) => b.v > 0)) {
       const volS = addS(HistogramSeries, { ...quiet, priceScaleId: 'vol', priceFormat: { type: 'volume' } }, 0)
       chart.priceScale('vol', 0).applyOptions({ visible: false, scaleMargins: { top: 0.82, bottom: 0 } })
       volS.setData(bars.map((b) => ({ time: b.t, value: b.v || 0, color: alpha(b.c >= b.o ? t.up : t.down, 0.35) })))
@@ -356,17 +359,21 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
       zf.setPoints(bars.map((b, i) => ({ time: b.t, lo: suite.bravo.zoneLow[i], hi: suite.bravo.zoneHigh[i] })))
     }
 
-    if (daily) {
+    // Clean view (owner, 2026-12-04): candles, Fibonacci and value lines only —
+    // no averages, volume or cross markers.
+    if (daily && !clean) {
       const wema = addS(LineSeries, { ...quiet, color: alpha(t.fg, 0.7), lineWidth: 1, lineStyle: LineStyle.Dashed }, 0)
       wema.setData(line(model.wema))
     }
-    const s20line = addS(LineSeries, { ...quiet, color: t.ma20, lineWidth: 1 }, 0)
-    s20line.setData(line(s20))
-    const s50 = addS(LineSeries, { ...quiet, color: t.gold, lineWidth: 1.5 }, 0)
-    s50.setData(line(model.s50))
-    const s200 = addS(LineSeries, { ...quiet, color: t.up, lineWidth: 3 }, 0)
-    s200.setData(model.s200.map((v, i) => (v == null ? { time: time[i] }
-      : { time: time[i], value: v, color: model.slope200[i] == null ? t.subtle : model.slope200[i] > 0 ? t.up : t.down })))
+    if (!clean) {
+      const s20line = addS(LineSeries, { ...quiet, color: t.ma20, lineWidth: 1 }, 0)
+      s20line.setData(line(s20))
+      const s50 = addS(LineSeries, { ...quiet, color: t.gold, lineWidth: 1.5 }, 0)
+      s50.setData(line(model.s50))
+      const s200 = addS(LineSeries, { ...quiet, color: t.up, lineWidth: 3 }, 0)
+      s200.setData(model.s200.map((v, i) => (v == null ? { time: time[i] }
+        : { time: time[i], value: v, color: model.slope200[i] == null ? t.subtle : model.slope200[i] > 0 ? t.up : t.down })))
+    }
 
     if (on('bravo')) {
       const band = { ...quiet, color: alpha(t.subtle, 0.45), lineWidth: 1, lineType: LineType.WithSteps }
@@ -419,8 +426,8 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
       candles.attachPrimitive(pd)
       pd.setPoints(priceDiamonds)
     }
-    for (const i of model.golden) markers.push({ time: time[i], position: 'aboveBar', shape: 'circle', color: t.gold, text: 'Golden cross', size: 1 })
-    for (const i of model.death) markers.push({ time: time[i], position: 'aboveBar', shape: 'circle', color: t.down, text: 'Death cross', size: 1 })
+    if (!clean) for (const i of model.golden) markers.push({ time: time[i], position: 'aboveBar', shape: 'circle', color: t.gold, text: 'Golden cross', size: 1 })
+    if (!clean) for (const i of model.death) markers.push({ time: time[i], position: 'aboveBar', shape: 'circle', color: t.down, text: 'Death cross', size: 1 })
     // Buy-zone arrows and MACD confirmations: daily only (off when plain —
     // the buy-zone rule is sunset with the signal suite).
     if (daily && !plain) {
@@ -757,7 +764,7 @@ export default function EntryChart({ bars, model, suite, conf = null, suiteLabel
   const v = (arr) => (i == null ? null : arr?.[i] ?? null)
   const slope = v(model?.slope200)
   const legends = {
-    price: [
+    price: clean ? [] : [
       { label: `200${iv.unit}`, value: fmt(v(model?.s200)), cls: slope == null ? 'text-subtle' : slope > 0 ? 'text-green-400' : 'text-rose-300', swatch: slope > 0 ? 'bg-green-400' : 'bg-red-400', thick: true },
       { label: `50${iv.unit}`, value: fmt(v(model?.s50)), cls: 'text-amber-300', swatch: 'bg-amber-400' },
       { label: `20${iv.unit}`, value: fmt(v(s20)), cls: 'text-ma20', swatch: 'bg-ma20' },

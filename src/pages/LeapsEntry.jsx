@@ -28,6 +28,7 @@ import { leaderSeries } from '../utils/leaders'
 import ValueLevels from '../components/ValueLevels'
 import { useValueLevels, useValuePeers } from '../hooks/useValueLevels'
 import { valueLevels, valueRatios, yearLow, ownRange, peerRange } from '../utils/valueLevels'
+import { fibValueMatches, fibName } from '../utils/fibValue'
 
 const SUITE = FEATURES.signalSuite
 // Panes that only belong to the signal suite / buy-zone rule.
@@ -47,6 +48,7 @@ const PANES_KEY = 'cm:entry-panes:v3'
 const LAYERS_KEY = 'cm:entry-layers:v3'
 const REJECTIONS_KEY = 'cm:entry-rejections'
 const VALUE_KEY = 'cm:entry-value-levels'
+const CLEAN_KEY = 'cm:entry-clean'
 const DEFAULT_LAYERS = ['triple', 'zone', 'bravoSignals', 'exits', 'swings']
 // The signal suite runs on daily (default — matches TradingView on a daily
 // chart), weekly or monthly bars. A Hardening bull this many trading days
@@ -252,6 +254,10 @@ export default function LeapsEntry() {
   // doesn't redraw them.
   const [valueOn, setValueOn] = useState(() => loadJson(VALUE_KEY) !== false)
   const toggleValue = () => { const next = !valueOn; setValueOn(next); saveJson(VALUE_KEY, next) }
+  // Clean view (owner, 2026-12-04): candles with only the Fibonacci and value lines —
+  // no panels, averages, volume or rejection levels. Value lines show while it's on.
+  const [clean, setClean] = useState(() => loadJson(CLEAN_KEY) === true)
+  const toggleClean = () => { const next = !clean; setClean(next); saveJson(CLEAN_KEY, next) }
   const fundamentals = useValueLevels(ticker.startsWith('^') ? null : ticker)
   const low52 = useMemo(() => yearLow(bars), [bars])
   // The stock against its own past 5 years, from the fetched daily bars (not the live-ticking
@@ -451,6 +457,7 @@ export default function LeapsEntry() {
   // no price layers.
   const paneItems = (periodMode || intraBars ? SUB_PANES.filter(([k]) => !DAILY_ONLY_PANES.has(k)) : SUB_PANES).filter(([k]) => SUITE || !SUITE_PANES.has(k))
   const shownPanes = SUITE ? panes : panes.filter((k) => !SUITE_PANES.has(k))
+  const chartPanes = clean ? [] : shownPanes
   const shownLayers = [...(SUITE ? layers : []), ...(rejections ? ['rejections'] : []), ...(valueOn ? ['value'] : [])]
   const cbars = chart?.bars ?? bars
   // Drawing tools (owner, 2026-10-16), shared with the Charts price chart
@@ -472,6 +479,14 @@ export default function LeapsEntry() {
   const placed = useMemo(() => (tools.ticker === ticker && cbars ? placePins(cbars, tools.pins) : null), [tools, ticker, cbars])
   const move = useMemo(() => measurePins(placed), [placed])
   const fib = useMemo(() => (tools.fib ? fibLevels(placed) : []), [tools.fib, placed])
+  // Where a Fib level and a value level sit within 3% (utils/fibValue.js), drawn as
+  // one bright line at the midpoint and listed under the chart.
+  const valueShown = !isIndex && (valueOn || clean)
+  const matches = useMemo(() => (valueShown ? fibValueMatches(fib, valueLines) : []), [valueShown, fib, valueLines])
+  const chartValue = useMemo(() => (valueShown
+    ? [...valueLines, ...matches.map((m) => ({ key: m.key, label: `${fibName(m.fib)} + ${m.value.label}`, price: m.price }))]
+    : null), [valueShown, valueLines, matches])
+  const chartLayers = clean ? (valueShown ? ['value'] : []) : shownLayers
   const chartPins = useMemo(() => {
     if (placed) return placed
     if (tools.ticker === ticker && tools.pins.length === 1 && cbars) { const one = placePins(cbars, [tools.pins[0], tools.pins[0]]); return one ? [one[0]] : [] }
@@ -588,7 +603,7 @@ export default function LeapsEntry() {
                   </div>
                 )}
               </div>
-              <EntryChart bars={chart.bars} model={chart.model} suite={chart.suite} conf={periodMode || !SUITE ? null : conf} tf={chart.tf} suiteLabel={intraBars ? CANDLES.find(([k]) => k === candle)[1] : SUITE_TIMEFRAMES[suiteTf].label} panes={shownPanes} layers={shownLayers} plain={!SUITE} range={range} style={chartStyle} pins={chartPins} fib={fib} picking={picking} onPick={onPick} onHover={setHover} onExpand={setExpanded} jump={jump} priceFooter={controlsRow} valueLevels={valueOn ? valueLines : null} />
+              <EntryChart bars={chart.bars} model={chart.model} suite={chart.suite} conf={periodMode || !SUITE ? null : conf} tf={chart.tf} suiteLabel={intraBars ? CANDLES.find(([k]) => k === candle)[1] : SUITE_TIMEFRAMES[suiteTf].label} panes={chartPanes} layers={chartLayers} plain={!SUITE} range={range} style={chartStyle} pins={chartPins} fib={fib} picking={picking} onPick={onPick} onHover={setHover} onExpand={setExpanded} jump={jump} priceFooter={controlsRow} valueLevels={chartValue} clean={clean} />
               {/* Range + interval, a row right under the chart (owner,
                   2026-10-16: "how TradingView has the date range and interval
                   toggle a row below the chart"). */}
@@ -664,10 +679,25 @@ export default function LeapsEntry() {
                   ))}
                 </div>
               )}
+              {matches.length > 0 && (
+                <div className="px-5 pb-3 text-xs">
+                  <div className="text-[11px] text-muted mb-1">Lines up with a value level · within 3%</div>
+                  <div className="space-y-1 font-mono-tab">
+                    {matches.map((m) => (
+                      <div key={m.key} className="flex items-baseline justify-between gap-3">
+                        <span className="text-amber-200">{fibName(m.fib)} {money(m.fib.price)} · {m.value.label} {money(m.value.price)}</span>
+                        <span className="text-muted shrink-0">{(m.gap * 100).toFixed(1)}% apart</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               {/* What's drawn: indicator panels, then layers on the price chart. */}
               <div className="px-5 pb-3 space-y-3">
-                <ToggleGroup label="Panels" items={paneItems} isOn={(k) => panes.includes(k)} onToggle={togglePane} />
-                <ToggleGroup label="On price" items={[['rejections', 'Rejection levels'], ...(isIndex ? [] : [['value', 'Value levels']]), ...(SUITE ? LAYERS : [])]} isOn={(k) => (k === 'rejections' ? rejections : k === 'value' ? valueOn : layers.includes(k))} onToggle={(k) => (k === 'rejections' ? toggleRejections() : k === 'value' ? toggleValue() : toggleLayer(k))} />
+                <ToggleGroup label="View" items={[['clean', 'Fib + value only']]} isOn={() => clean} onToggle={toggleClean} />
+                {clean && !fib.length && <div className="text-xs text-muted -mt-1">Turn on Fibonacci (or tap Auto) to draw its levels with the value lines.</div>}
+                {!clean && <ToggleGroup label="Panels" items={paneItems} isOn={(k) => panes.includes(k)} onToggle={togglePane} />}
+                {!clean && <ToggleGroup label="On price" items={[['rejections', 'Rejection levels'], ...(isIndex ? [] : [['value', 'Value levels']]), ...(SUITE ? LAYERS : [])]} isOn={(k) => (k === 'rejections' ? rejections : k === 'value' ? valueOn : layers.includes(k))} onToggle={(k) => (k === 'rejections' ? toggleRejections() : k === 'value' ? toggleValue() : toggleLayer(k))} />}
               </div>
               <div className="px-5 py-3 border-t border-hairline flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-muted">
                 {SUITE && !periodMode && <Key className="text-green-400" glyph="▲">Buy signal</Key>}
@@ -676,6 +706,7 @@ export default function LeapsEntry() {
                 {rejections && <Key className="text-rose-300" glyph="—">Ceiling: rejected from below</Key>}
                 {rejections && <Key className="text-green-400" glyph="—">Floor: rejected from above</Key>}
                 {valueOn && !isIndex && <Key className="text-amber-300" glyph="┄">Value level: cash flow, book value, 52-week low</Key>}
+                {matches.length > 0 && <Key className="text-amber-200" glyph="━">Fib and value level within 3%</Key>}
                 {valueOn && !isIndex && (ownR || peerR) && <Key className="text-amber-200" glyph="┈">Own / Group: its multiple's past range, its group's typical</Key>}
                 <Key className="text-rose-300" glyph="●">Death cross</Key>
                 {SUITE && !periodMode && <Key glyph={<span className="inline-block w-3 h-2.5 rounded-sm bg-green-400/15 align-middle" />}>Buy zone</Key>}
@@ -716,7 +747,7 @@ export default function LeapsEntry() {
 
       {expanded && chart && (
         <FullPane title={`${ticker} · ${paneTitle(expanded, chart.tf)}`} onClose={() => setExpanded(null)} footer={controlsRow}>
-          {(h) => <EntryChart bars={chart.bars} model={chart.model} suite={chart.suite} conf={periodMode || !SUITE ? null : conf} tf={chart.tf} suiteLabel={intraBars ? CANDLES.find(([k]) => k === candle)[1] : SUITE_TIMEFRAMES[suiteTf].label} panes={shownPanes} layers={shownLayers} plain={!SUITE} range={range} style={chartStyle} pins={chartPins} fib={fib} focus={expanded} fill={h} valueLevels={valueOn ? valueLines : null} />}
+          {(h) => <EntryChart bars={chart.bars} model={chart.model} suite={chart.suite} conf={periodMode || !SUITE ? null : conf} tf={chart.tf} suiteLabel={intraBars ? CANDLES.find(([k]) => k === candle)[1] : SUITE_TIMEFRAMES[suiteTf].label} panes={chartPanes} layers={chartLayers} plain={!SUITE} range={range} style={chartStyle} pins={chartPins} fib={fib} focus={expanded} fill={h} valueLevels={chartValue} clean={clean} />}
         </FullPane>
       )}
 
