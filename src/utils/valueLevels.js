@@ -492,3 +492,15 @@ export function peerRange(rows, { ticker, metric, base }, p = PEER) {
   return { metric, n: sorted.length, none: peers.length - sorted.length, low, mid, high, sorted,
     levels: [mk('peerHigh', 'Peers’ pricier quarter', high), mk('peerMid', 'Peers’ typical', mid), mk('peerLow', 'Peers’ cheaper quarter', low)] }
 }
+
+// What the price expects (owner, 2026-12-04: "Some expectations can't be met" →
+// "Yes but that card needs to be prioritized"): the yearly free-cash-flow
+// growth that takes today's price ÷ cash flow to a mature multiple in a fixed
+// number of years, for a flat price and for a 10% a year return. Arithmetic on
+// one assumption (the end multiple), never a forecast.
+export const PRICED = Object.freeze({ endMultiple: 25, years: 10, ret: 0.1 })
+export function impliedGrowth(pfcf, p = PRICED) {
+  if (!(pfcf > 0)) return null
+  const g = (r) => Math.pow((pfcf * Math.pow(1 + r, p.years)) / p.endMultiple, 1 / p.years) - 1
+  return { flat: g(0), withReturn: g(p.ret), endMultiple: p.endMultiple, years: p.years, ret: p.ret }
+}
