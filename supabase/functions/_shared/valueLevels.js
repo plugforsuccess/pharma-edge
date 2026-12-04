@@ -60,8 +60,38 @@ export function changeSinceReport(f, p = SINCE) {
   const dt = sn.debtBase > 0 && sn.debtNow != null ? sn.debtNow / sn.debtBase - 1 : null
   const shares = sh != null && Math.abs(sh) >= p.shares ? sh : null
   const debt = dt != null && Math.abs(dt) >= p.debt ? dt : null
-  if (shares == null && debt == null) return null
-  return { shares, sharesNow: sn.sharesNow, sharesNowFiled: sn.sharesNowFiled, debt, debtNow: sn.debtNow, debtEnd: sn.debtEnd }
+  const disposal = sn.disposal ?? null
+  if (shares == null && debt == null && !disposal) return null
+  return { shares, sharesNow: sn.sharesNow, sharesNowFiled: sn.sharesNowFiled, debt, debtNow: sn.debtNow, debtEnd: sn.debtEnd, disposal }
+}
+// A business spun off or sold since the annual report (owner, 2026-12-04: Aptiv
+// spun off its wiring business on Apr 1, 2026; shares and debt barely moved, so
+// the share / debt test missed it). Read from filings made after the 10-K:
+//   spinoff       the equity line for a spin-off, 5%+ of equity
+//   discontinued  a business newly reported as discontinued — its revenue in a
+//                 later period at 5%+ of the 10-K's annual revenue, where the
+//                 10-K itself showed none that size
+// → { how: 'spinoff' | 'discontinued', filed } | null
+export const DISPOSAL = Object.freeze({ spinoffEquity: 0.05, revenueShare: 0.05 })
+const DISC_REVENUE = ['DisposalGroupIncludingDiscontinuedOperationRevenue']
+const SPINOFF = ['StockholdersEquityNoteSpinoffTransaction']
+const REVENUE_TAGS = ['Revenues', 'RevenueFromContractWithCustomerExcludingAssessedTax', 'RevenueFromContractWithCustomerIncludingAssessedTax', 'SalesRevenueNet']
+function disposalSince(facts, { end, filed, asOf, equity }, p = DISPOSAL) {
+  const after = (f) => f.filed && f.filed > filed && f.filed <= asOf
+  const spin = factsFor(facts, SPINOFF, 'USD').filter((f) => after(f) && f.end > end && Math.abs(f.val) > 0)
+    .sort((a, b) => a.filed.localeCompare(b.filed))
+  const big = spin.find((f) => !(equity > 0) || Math.abs(f.val) >= equity * p.spinoffEquity)
+  if (big) return { how: 'spinoff', filed: big.filed }
+  const yearRev = factsFor(facts, REVENUE_TAGS, 'USD').filter((f) => isAnnualForm(f.form) && f.start && f.end && Math.abs(Date.parse(f.end) - Date.parse(end)) <= 7 * DAY && f.filed <= asOf)
+    .reduce((m, f) => Math.max(m, Math.abs(f.val)), 0)
+  if (!(yearRev > 0)) return null
+  const disc = factsFor(facts, DISC_REVENUE, 'USD')
+  const inReport = disc.filter((f) => f.filed <= filed && f.start && Math.abs(Date.parse(f.end) - Date.parse(end)) <= 7 * DAY)
+    .reduce((m, f) => Math.max(m, Math.abs(f.val)), 0)
+  if (inReport >= yearRev * p.revenueShare) return null // already reported as discontinued in the annual report
+  const later = disc.filter((f) => after(f) && f.start && f.end > end && Math.abs(f.val) >= yearRev * p.revenueShare * ((Date.parse(f.end) - Date.parse(f.start)) / (365.25 * DAY)))
+    .sort((a, b) => a.filed.localeCompare(b.filed))
+  return later.length ? { how: 'discontinued', filed: later[0].filed } : null
 }
 export const CASH = Object.freeze({
   at: 0,           // "at" cash per share when the close is at or under it
@@ -227,7 +257,9 @@ export function companyFundamentals(facts, asOf) {
     .sort((a, b) => a.filed.localeCompare(b.filed))[0] ?? null
   const nowCover = covers.reduce((b, x) => (!b || x.filed > b.filed ? x : b), null)
   const debtNow = latestDebt(facts, end, asOf)
+  const disposal = disposalSince(facts, { end, filed: last.filed, asOf, equity: instantAt(facts, T.equity, 'USD', end, asOf) })
   const since = {
+    disposal,
     sharesBase: baseCover?.val ?? null, sharesBaseFiled: baseCover?.filed ?? null,
     sharesNow: nowCover && baseCover && nowCover.filed > baseCover.filed ? nowCover.val : null, sharesNowFiled: nowCover?.filed ?? null,
     debtBase: debt, debtNow: debtNow?.val ?? null, debtEnd: debtNow?.end ?? null,

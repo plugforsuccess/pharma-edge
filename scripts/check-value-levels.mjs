@@ -205,5 +205,16 @@ ok('small moves are not flagged', changeSinceReport(companyFundamentals(withDei(
 ok('only the moves past the thresholds are filled in', (() => { const c = changeSinceReport(companyFundamentals(withDei(base, [cov('2026-01-31', 100, '2026-02-20'), cov('2026-10-31', 112, '2026-11-05')]), '2026-12-01')); return c && c.debt === null && c.shares > 0.11 })())
 ok('a split after the report is not new shares', changeSinceReport(applySplits(companyFundamentals(withDei(base, [cov('2026-01-31', 100, '2026-02-20'), cov('2026-10-31', 400, '2026-11-05')]), '2026-12-01'), [{ date: '2026-06-01', ratio: 4 }])) === null)
 ok('no later filing → nothing', changeSinceReport(companyFundamentals(withDei(base, [cov('2026-01-31', 100, '2026-02-20')]), '2026-12-01')) === null && changeSinceReport(null) === null && SINCE.shares === 0.08)
+
+// A spin-off or a business newly reported as discontinued after the report (APTV, Apr 2026).
+const rev = { Revenues: ['USD', years([1000, 1000, 1000, 1000])] }
+const qx = (start, end, val, filed) => ({ start, end, val, form: '10-Q', filed })
+const spun = companyFundamentals(co({ ...base, ...rev, StockholdersEquityNoteSpinoffTransaction: ['USD', [qx('2026-01-01', '2026-06-30', -900, '2026-08-01')]] }), '2026-12-01')
+ok('a spin-off after the report is flagged', changeSinceReport(spun)?.disposal?.how === 'spinoff' && changeSinceReport(spun).disposal.filed === '2026-08-01')
+ok('a tiny spin-off is not', changeSinceReport(companyFundamentals(co({ ...base, ...rev, StockholdersEquityNoteSpinoffTransaction: ['USD', [qx('2026-01-01', '2026-06-30', -50, '2026-08-01')]] }), '2026-12-01')) === null)
+const disc = companyFundamentals(co({ ...base, ...rev, DisposalGroupIncludingDiscontinuedOperationRevenue: ['USD', [qx('2026-01-01', '2026-03-31', 300, '2026-05-01')]] }), '2026-12-01')
+ok('a business newly reported as discontinued is flagged', changeSinceReport(disc)?.disposal?.how === 'discontinued')
+ok('discontinued already in the annual report is not new', changeSinceReport(companyFundamentals(co({ ...base, ...rev, DisposalGroupIncludingDiscontinuedOperationRevenue: ['USD', [fy(2026, 400), qx('2026-01-01', '2026-03-31', 100, '2026-05-01')]] }), '2026-12-01')) === null)
+ok('a small discontinued piece is not flagged', changeSinceReport(companyFundamentals(co({ ...base, ...rev, DisposalGroupIncludingDiscontinuedOperationRevenue: ['USD', [qx('2026-01-01', '2026-03-31', 5, '2026-05-01')]] }), '2026-12-01')) === null)
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

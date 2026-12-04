@@ -256,12 +256,13 @@ export function SinceReport({ f, className = 'mx-5 mb-4' }) {
   if (!ch) return null
   const parts = []
   if (ch.shares != null) parts.push(`${moreLess(ch.shares)} shares (${bigNum(ch.sharesNow)} as of ${dayLabel(ch.sharesNowFiled)})`)
+  if (ch.disposal) parts.push(`${ch.disposal.how === 'spinoff' ? 'spun off part of its business' : 'split off part of its business to sell or spin off'} (reported ${dayLabel(ch.disposal.filed)})`)
   if (ch.debt != null) parts.push(`${Math.round(Math.abs(ch.debt) * 100)}% ${ch.debt >= 0 ? 'more' : 'less'} debt ($${bigNum(ch.debtNow)} on ${dayLabel(ch.debtEnd)})`)
   return (
     <div className={clsx('rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-[13px] leading-5', className)}>
       <div className="font-semibold text-amber-300">The company has changed since this report</div>
       <div className="text-subtle">
-        Since its {f.end?.slice(0, 4)} annual report it has {parts.join(' and ')}. That usually means a merger, a big stock sale or new borrowing. The levels here still use the old report, so treat them as rough until the next annual report comes out.
+        Since its {f.end?.slice(0, 4)} annual report it has {parts.join(' and ')}. {ch.disposal ? 'Its cash flow and book value in that report include the part that is gone.' : 'That usually means a merger, a big stock sale or new borrowing.'} The levels here still use the old report, so treat them as rough until the next annual report comes out.
       </div>
     </div>
   )

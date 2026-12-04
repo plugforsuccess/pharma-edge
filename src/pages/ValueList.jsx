@@ -199,7 +199,7 @@ function CheckMarks({ checks }) {
 // Shares or debt moved a lot since the annual report the levels use (a merger,
 // a big stock sale, new borrowing) — the levels are rough until the next one.
 function SinceChip({ since }) {
-  const bits = [since.shares != null && `shares ${since.shares >= 0 ? '+' : '−'}${Math.round(Math.abs(since.shares) * 100)}%`,
+  const bits = [since.disposal && (since.disposal === 'spinoff' ? 'spin-off' : 'business split off'), since.shares != null && `shares ${since.shares >= 0 ? '+' : '−'}${Math.round(Math.abs(since.shares) * 100)}%`,
     since.debt != null && `debt ${since.debt >= 0 ? '+' : '−'}${Math.round(Math.abs(since.debt) * 100)}%`].filter(Boolean)
   return (
     <div className="mt-1.5 inline-flex text-[11px] px-2 py-0.5 rounded-full border border-amber-400/30 text-amber-200/90 whitespace-nowrap">
