@@ -36,7 +36,7 @@ export default function ValueList() {
   const pickSide = (k) => { setSide(k); save(SIDE_KEY, k) }
   useEffect(() => {
     let cancelled = false
-    supabase.from('value_peers').select('ticker, grp, kind, close, as_of, levels, at_levels, checks_met, checks_n, checks, spark, pfcf, pb, own_above, own_high, grp_above').limit(2000)
+    supabase.from('value_peers').select('ticker, grp, kind, close, as_of, levels, at_levels, checks_met, checks_n, checks, since, spark, pfcf, pb, own_above, own_high, grp_above').limit(2000)
       .then(({ data, error }) => { if (!cancelled) setRows(error ? null : data ?? []) })
     return () => { cancelled = true }
   }, [])
@@ -139,6 +139,7 @@ function Row({ r }) {
             {r.checks_n ? `${r.checks_met} of ${r.checks_n} company checks met` : 'No company checks on file'}
           </div>
           <CheckMarks checks={r.checks} />
+          {r.since && <SinceChip since={r.since} />}
         </div>
         <div className="shrink-0 flex items-center gap-2 pt-1">
           <Sparkline values={spark} className={clsx('w-16', up ? 'text-green-400' : 'text-red-400')} height={28} />
@@ -191,6 +192,18 @@ function CheckMarks({ checks }) {
           {m.ok === true ? '✓' : m.ok === false ? '✗' : '–'} {m.label}
         </span>
       ))}
+    </div>
+  )
+}
+
+// Shares or debt moved a lot since the annual report the levels use (a merger,
+// a big stock sale, new borrowing) — the levels are rough until the next one.
+function SinceChip({ since }) {
+  const bits = [since.shares != null && `shares ${since.shares >= 0 ? '+' : '−'}${Math.round(Math.abs(since.shares) * 100)}%`,
+    since.debt != null && `debt ${since.debt >= 0 ? '+' : '−'}${Math.round(Math.abs(since.debt) * 100)}%`].filter(Boolean)
+  return (
+    <div className="mt-1.5 inline-flex text-[11px] px-2 py-0.5 rounded-full border border-amber-400/30 text-amber-200/90 whitespace-nowrap">
+      Changed since its last report · {bits.join(' · ')}
     </div>
   )
 }
