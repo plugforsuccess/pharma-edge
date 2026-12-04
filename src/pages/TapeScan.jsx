@@ -8,13 +8,16 @@
 // long it has sat below the jump, an amber shorts chip — and still carry no
 // score, tier or verdict. The one performance line is the test's reading
 // of months with both facts (variants.md, 2026-10-26).
+// Since 2026-12-04 it is the Breaking screen of the hub on /charts (Strong ·
+// Value · Breaking); /charts/tape redirects there.
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import clsx from 'clsx'
-import { ArrowLeft, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { holdingRiskFacts, BOTH_LIT, FRESH_DAYS, FRESH_JUMP as JUMP_AFTER, FRESH_SPLIT, daysSince as daysBetween } from '../utils/holdingRisks'
 import { Sparkline } from '../components/ConfluenceLeaders'
+import AlsoOn from '../components/AlsoOn'
 import { recordSummary, monthLabel } from '../utils/jumpRecord'
 import EarningsLine from '../components/EarningsLine'
 
@@ -61,12 +64,9 @@ export default function TapeScan() {
   }, [rows])
 
   return (
-    <div className="max-w-md mx-auto px-4 pt-4 pb-28">
-      <Link to="/charts" className="min-h-[44px] -ml-1 inline-flex items-center gap-1.5 text-sm text-subtle hover:text-fg">
-        <ArrowLeft size={16} aria-hidden /> Leaders
-      </Link>
-      <div className="mt-1 text-[11px] text-muted">{asOf ? `As of ${day(asOf)} close` : 'Updated after each close'}{rows?.length ? ` · ${rows.length} pre-revenue stocks scanned` : ''}</div>
-      <h1 className="mt-0.5 text-[28px] leading-9 font-semibold tracking-tight">Stopped believing</h1>
+    <section className="mb-5">
+      <div className="text-[11px] text-muted">{asOf ? `As of ${day(asOf)} close` : 'Updated after each close'}{rows?.length ? ` · ${rows.length} pre-revenue stocks scanned` : ''}</div>
+      <h2 className="mt-0.5 text-[28px] leading-9 font-semibold tracking-tight">Breaking</h2>
       <p className="text-sm text-subtle">Pre-revenue stocks whose last big jump didn't hold, while shorts piled in and the price fell.</p>
 
       {/* The legend is the grammar: what each colour means, once. */}
@@ -123,7 +123,7 @@ export default function TapeScan() {
         </section>
       )}
       <p className="mt-6 text-[11px] text-muted">Public float $100M–$2B at some mid-year since 2022, annual revenue under $25M or none, average daily dollar volume over $1M. Prices, FINRA short interest (twice a month, lagged) and SEC filings. General information, the same for every subscriber — not personalized investment advice.</p>
-    </div>
+    </section>
   )
 }
 
@@ -153,6 +153,7 @@ function Row({ r }) {
           )}
           <ChevronRight size={14} className="text-muted shrink-0 -mr-1" aria-hidden />
         </div>
+        <AlsoOn ticker={r.ticker} screen="breaking" className="mt-2" />
         {facts.has('catalyst') && c && (
           <div className="mt-3">
             <div className="flex items-baseline justify-between text-xs">
@@ -202,6 +203,7 @@ function JumpRow({ r, rec }) {
           <div className="shrink-0 rounded-full px-2.5 py-1 text-sm font-semibold font-mono-tab bg-green-500/15 text-green-300">{signed(c.jump)}</div>
           <ChevronRight size={14} className="text-muted shrink-0 -mr-1" aria-hidden />
         </div>
+        <AlsoOn ticker={r.ticker} screen="breaking" className="mt-2" />
         <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
           <span className="text-subtle">Jumped {ago === 0 ? 'at the last close' : day(c.event)} · closed {price(c.level)}</span>
           {ago > 0 && <span className={clsx('font-mono-tab font-semibold', vsJump < 0 ? 'text-red-300' : 'text-green-300')}>{signed(vsJump)} since</span>}

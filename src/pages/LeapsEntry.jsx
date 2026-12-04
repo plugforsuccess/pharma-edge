@@ -520,7 +520,7 @@ export default function LeapsEntry() {
   return (
     <div className="px-4 py-4 pb-24 max-w-md md:max-w-3xl mx-auto">
       <header className="flex items-center gap-2 mb-4">
-        {/* Back returns to the page that opened the chart (Leaders, Stopped believing,
+        {/* Back returns to the page that opened the chart (Strong, Value, Breaking,
             Leader record, Portfolio…); opened from a link or a notification with no
             history in the app, it falls back to Charts (owner, 2026-10-28). */}
         <Link to="/charts" aria-label="Back"

@@ -3,15 +3,19 @@
 // stock whose last close is at or under a level its own numbers set — 10× or
 // 15× free cash flow per share, near book value, or (cash burners) cash per
 // share — from value_peers, written after each close by scripts/value-peers.mjs.
+// Since 2026-12-04 it is the Value screen of the hub on /charts (Strong ·
+// Value · Breaking), sides Discount (under its numbers) · Premium (far above);
+// /charts/value redirects there.
 // The company checks lead the order: a stock can be cheap because the
 // business is failing, and the checks are what tell those apart. Facts only;
 // no score, verdict or buy / sell wording. Order and filters: utils/valueList.js.
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import clsx from 'clsx'
-import { ArrowLeft, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { Sparkline } from '../components/ConfluenceLeaders'
+import AlsoOn from '../components/AlsoOn'
 import { valueList, underLabel, aboveList, aboveLabel } from '../utils/valueList'
 
 const FILTER_KEY = 'cm:value-list-filter:v2' // v2: opens on Passes every check (owner, 2026-12-04)
@@ -43,18 +47,15 @@ export default function ValueList() {
   const scanned = rows?.filter((r) => Array.isArray(r.levels)).length ?? 0
 
   return (
-    <div className="max-w-md mx-auto px-4 pt-4 pb-28">
-      <Link to="/charts" className="min-h-[44px] -ml-1 inline-flex items-center gap-1.5 text-sm text-subtle hover:text-fg">
-        <ArrowLeft size={16} aria-hidden /> Leaders
-      </Link>
-      <div className="mt-1 text-[11px] text-muted">{asOf ? `As of ${day(asOf)} close` : 'Updated after each close'}{scanned ? ` · ${scanned} stocks checked` : ''}</div>
-      <h1 className="mt-0.5 text-[28px] leading-9 font-semibold tracking-tight">{side === 'under' ? 'Under value levels' : 'Far above value levels'}</h1>
+    <section className="mb-5">
+      <div className="text-[11px] text-muted">{asOf ? `As of ${day(asOf)} close` : 'Updated after each close'}{scanned ? ` · ${scanned} stocks checked` : ''}</div>
+      <h2 className="mt-0.5 text-[28px] leading-9 font-semibold tracking-tight">Value</h2>
       <p className="text-sm text-subtle">{side === 'under'
-        ? 'Stocks trading at or under a price their own numbers set: 10× or 15× free cash flow, book value, or cash per share.'
-        : 'Stocks priced far above their own cash flow: at least two of the three facts below.'}</p>
+        ? 'Discount: priced at or under a level the company’s own numbers set — 10× or 15× free cash flow, book value, or cash per share.'
+        : 'Premium: priced far above the company’s own cash flow — at least two of the three facts below.'}</p>
 
       <div className="mt-3 grid grid-cols-2 p-1 rounded-full bg-card border border-border">
-        {[['under', 'Under', counts.checks], ['above', 'Far above', above.length]].map(([k, label, n]) => (
+        {[['under', 'Discount', counts.checks], ['above', 'Premium', above.length]].map(([k, label, n]) => (
           <button key={k} type="button" onClick={() => pickSide(k)}
             className={clsx('min-h-[36px] rounded-full text-sm', side === k ? 'bg-fg text-bg font-medium' : 'text-subtle hover:text-fg')}>
             {label}{n ? ` · ${n}` : ''}
@@ -99,7 +100,7 @@ export default function ValueList() {
         Levels come from each company's latest annual report (cash per share from its latest quarter), checked against the last close. A stock can be cheap because the business is shrinking; the checks show free cash flow, its trend, debt and whether profit is backed by cash. The list covers the app's {scanned || '~540'} tracked stocks, not the whole market.
       </p>}
       <p className="mt-2 text-[11px] text-muted">General information, the same for every subscriber — not personalized investment advice. Not a forecast: a stock can fall through every level.</p>
-    </div>
+    </section>
   )
 }
 
@@ -120,6 +121,7 @@ function Row({ r }) {
             <span className="text-sm font-mono-tab text-subtle">{price(Number(r.close))}</span>
             {r.grp && <span className="text-[11px] text-muted truncate">{r.grp}</span>}
           </div>
+          <AlsoOn ticker={r.ticker} screen="value" className="mt-1" />
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {shown.map((k) => {
               const g = gapOf(k)
@@ -156,6 +158,7 @@ function AboveRow({ r }) {
             <span className="text-sm font-mono-tab text-subtle">{price(Number(r.close))}</span>
             {r.grp && <span className="text-[11px] text-muted truncate">{r.grp}</span>}
           </div>
+          <AlsoOn ticker={r.ticker} screen="value" className="mt-1" />
           <div className="mt-1.5 flex flex-wrap gap-1.5">
             {r.facts.map((k) => (
               <span key={k} className="text-[11px] px-2 py-0.5 rounded-full bg-red-400/10 text-rose-300 border border-red-400/20 whitespace-nowrap">{aboveLabel(k, r)}</span>
