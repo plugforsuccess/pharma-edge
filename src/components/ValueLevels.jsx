@@ -74,42 +74,55 @@ const WHY = {
 const monthLabel = (t) => (t ? new Date(`${t}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '')
 const times = (m) => `${m >= 10 ? m.toFixed(0) : m.toFixed(1)}×`
 
-// "Against its own history": today's multiple and its rank, then the three range rows.
+// "Against its own history", reimagined (owner, 2026-12-04: "it needs to be
+// reimagined"): one plain headline (where today sits among the past days), the
+// usual multiple beside today's, and one range bar — the band 9 days in 10 sat
+// in, a tick at the typical multiple, a gold dot for today (log scale: multiples
+// skew). The three prices sit under the bar, each on today's own figure.
+const pct = (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100) >= 10 ? Math.abs(x * 100).toFixed(0) : Math.abs(x * 100).toFixed(1)}%`
 function OwnRange({ own, r, close }) {
   const word = own.metric === 'cf' ? 'cash flow' : 'book'
   const today = own.metric === 'cf' ? r.pfcf : r.pb
   const above = shareAbove(own, today)
-  const rank = above == null ? null : above >= 0.5 ? `lower than ${Math.round(above * 100)}% of days` : `higher than ${Math.round((1 - above) * 100)}% of days`
-  const names = { ownHigh: 'Priciest end', ownMid: 'Typical', ownLow: 'Cheapest end' }
+  const head = above == null ? 'Not enough history to rank today'
+    : above >= 0.995 ? `Cheaper than every day since ${monthLabel(own.since)}`
+    : above <= 0.005 ? `Pricier than every day since ${monthLabel(own.since)}`
+    : above >= 0.5 ? `Cheaper than ${Math.round(above * 100)}% of days`
+    : `Pricier than ${Math.round((1 - above) * 100)}% of days`
+  const vals = [own.low, own.high, today].filter((v) => v > 0)
+  const lo = Math.log(Math.min(...vals) * 0.85), hi = Math.log(Math.max(...vals) * 1.15)
+  const pos = (m) => `${Math.min(100, Math.max(0, ((Math.log(m) - lo) / (hi - lo)) * 100))}%`
+  const lv = Object.fromEntries(own.levels.map((l) => [l.key, l]))
+  const col = (l, label, align) => l && (
+    <div className={clsx('min-w-0', align)}>
+      <div className="text-[11px] text-muted">{label}</div>
+      <div className="text-sm font-mono-tab text-fg">{times(l.mult)}</div>
+      <div className="text-[11px] font-mono-tab text-subtle">{money(l.price)}{close > 0 ? ` · ${pct(l.price / close - 1)}` : ''}</div>
+    </div>
+  )
   return (
-    <>
-      <div className="px-5 pt-3 pb-1 border-t border-hairline text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">Against its own history · since {monthLabel(own.since)}</div>
-      <ul className="divide-y divide-hairline">
-        <li className="px-5 py-3 flex items-center gap-3 min-h-[56px]">
-          <span className="flex-1 min-w-0 text-sm text-fg">Today</span>
-          <span className="text-right shrink-0">
-            <span className="block text-sm font-mono-tab text-fg whitespace-nowrap">{today == null ? '—' : `${times(today)} ${word}`}</span>
-            {rank && <span className="block text-[11px] text-amber-300 whitespace-nowrap">{rank}</span>}
-          </span>
-        </li>
-        {own.levels.map((l) => (
-          <li key={l.key} className="px-5 py-3 flex items-center gap-3 min-h-[56px]">
-            <span className="flex-1 min-w-0">
-              <span className="block text-sm text-fg">{names[l.key]}</span>
-              <span className="block text-[11px] text-muted">{times(l.mult)} {word}</span>
-            </span>
-            <span className="text-right shrink-0">
-              <span className="block text-sm font-mono-tab text-fg whitespace-nowrap">{money(l.price)}</span>
-              <span className="block text-[11px] text-muted whitespace-nowrap">{gapText(close > 0 ? close / l.price - 1 : null)}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <p className="px-5 py-3 border-t border-hairline text-xs text-subtle">
-        9 days in 10 sat between the cheapest and priciest end. Each day is priced against the annual report on file that day.
+    <div className="px-5 py-4 border-t border-hairline">
+      <div className="text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">Against its own history · since {monthLabel(own.since)}</div>
+      <div className="mt-2 text-lg font-semibold text-fg leading-snug">{head}</div>
+      <div className="text-sm text-subtle">
+        {today == null ? `No ${word} multiple today` : <>Now <span className="text-amber-300 font-mono-tab">{times(today)}</span> {word} · usually <span className="font-mono-tab text-fg">{times(own.mid)}</span></>}
+      </div>
+      <div className="relative h-8 mt-4" aria-hidden>
+        <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-white/[0.06]" />
+        <div className="absolute top-1/2 -translate-y-1/2 h-1.5 rounded-full bg-white/20" style={{ left: pos(own.low), width: `calc(${pos(own.high)} - ${pos(own.low)})` }} />
+        <div className="absolute top-1/2 -translate-y-1/2 w-0.5 h-4 bg-fg/70" style={{ left: pos(own.mid) }} />
+        {today > 0 && <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-amber-400 ring-4 ring-card" style={{ left: pos(today) }} />}
+      </div>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {col(lv.ownLow, 'Cheapest end', 'text-left')}
+        {col(lv.ownMid, 'Typical', 'text-center')}
+        {col(lv.ownHigh, 'Priciest end', 'text-right')}
+      </div>
+      <p className="mt-3 text-xs text-subtle">
+        Prices use today's {own.metric === 'cf' ? 'cash flow' : 'book value'}; the % is the move from today's price. The light band is where 9 days in 10 sat; each day is priced against the annual report on file that day.
         {own.blank >= 0.05 ? ` ${Math.round(own.blank * 100)}% of days had no multiple (${own.metric === 'cf' ? 'cash flow' : 'book value'} negative or missing).` : ''}
       </p>
-    </>
+    </div>
   )
 }
 
