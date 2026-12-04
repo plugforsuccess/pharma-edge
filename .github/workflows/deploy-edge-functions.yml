@@ -130,8 +130,10 @@ jobs:
               flags="--no-verify-jwt"
               echo "config.toml: verify_jwt=false for $fn"
             fi
+            # --yes: the CLI now refuses to deploy from a non-interactive
+            # shell without it ("Confirmation required … Re-run with --yes").
             supabase functions deploy "$fn" \
-              --project-ref rghoynbaykeyjbhqmaff $flags
+              --project-ref rghoynbaykeyjbhqmaff --yes $flags
             echo "::endgroup::"
           done
           echo "All deploys complete."
