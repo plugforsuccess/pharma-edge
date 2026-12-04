@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { useAuth } from '../context/AuthContext'
 import { ArrowDown, ArrowLeft, ArrowUp, ChartCandlestick, ChartLine, Check, ChevronDown, ChevronLeft, ChevronRight, Info, Maximize2, Plus, RotateCcw, Search, Sparkles, X } from 'lucide-react'
@@ -112,6 +112,10 @@ const day = (t) => (typeof t === 'number'
 
 export default function LeapsEntry() {
   const { ticker: raw } = useParams()
+  // Opened from the Value list (owner, 2026-12-04): the Leaders rule isn't what the
+  // list is about, so its panel stays out; the Value levels card leads.
+  const [search] = useSearchParams()
+  const fromValue = search.get('from') === 'value'
   const ticker = String(raw || 'SPY').toUpperCase()
   const navigate = useNavigate()
   const { profile } = useAuth()
@@ -562,7 +566,7 @@ export default function LeapsEntry() {
           <div className="min-w-0 md:order-1">
             {/* A Stopped-believing stock (scanned pre-revenue name) shows the loser rules, not the
                 Leaders rule it can't meet (owner, 2026-11-14). Nothing until the row has loaded. */}
-            {!SUITE && !isIndex && riskRows !== undefined && (scanned
+            {!SUITE && !isIndex && riskRows !== undefined && (!fromValue || scanned) && (scanned
               ? <LoserPanel row={riskRows[ticker]} bars={bars} owner={!!profile?.is_admin} />
               : <LeaderPanel traits={leaderNow} close={bars[bars.length - 1]?.c} asOf={bars[bars.length - 1]?.t} spyLoading={spyBars === null} advanced={advanced} quality={quality} />)}
             {!isIndex && !scanned && riskRows?.[ticker] && <RiskFactList row={riskRows[ticker]} />}

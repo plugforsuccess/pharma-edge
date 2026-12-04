@@ -87,3 +87,14 @@ export function aboveLabel(key, r) {
     : key === 'rich' ? `${x}× cash flow`
     : key
 }
+
+// One short word per company check for the list rows (owner, 2026-12-04:
+// "what are the checks"). The full sentences live on the chart's Value levels card.
+export const CHECK_NAMES = Object.freeze({
+  cash: 'Cash flow', growth: 'Growing', debt: 'Debt', backing: 'Backed by cash',
+  profit: 'Profitable', equity: 'Equity',
+})
+export function checkMarks(checks) {
+  return (Array.isArray(checks) ? checks : []).filter((c) => CHECK_NAMES[c.key])
+    .map((c) => ({ key: c.key, label: CHECK_NAMES[c.key], ok: c.ok === true ? true : c.ok === false ? false : null }))
+}

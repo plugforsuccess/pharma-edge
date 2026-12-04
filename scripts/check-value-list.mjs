@@ -1,5 +1,5 @@
 // npm run valuelist:check — src/utils/valueList.js
-import { valueList, underLabel, LIST_LEVELS, aboveFacts, aboveList, ABOVE } from '../src/utils/valueList.js'
+import { valueList, underLabel, LIST_LEVELS, aboveFacts, aboveList, ABOVE, checkMarks } from '../src/utils/valueList.js'
 
 let pass = 0, fail = 0
 const ok = (cond, msg) => { if (cond) pass++; else { fail++; console.error('FAIL', msg) } }
@@ -64,5 +64,8 @@ ok(aboveFacts(up('D', { pfcf: null, own_above: 0.99 })).length === 0, 'no positi
 const al = aboveList([up('A', { pfcf: 50, own_above: 0.97, grp_above: 0.95 }), up('E', { pfcf: 45, own_above: 0.99, grp_above: 0.5 }), up('F', { pfcf: 60, own_above: 0.2, grp_above: 0.3 }), up('G', { pfcf: 20, own_above: 0.96, grp_above: 0.92 })], { today: '2026-12-04' })
 ok(al.map((r) => r.ticker).join() === 'A,E,G', `above: 2+ facts, most facts first, then own share (${al.map((r) => r.ticker).join()})`)
 
+const marks = checkMarks([{ key: 'cash', ok: false }, { key: 'debt', ok: true }, { key: 'growth', ok: null }, { key: 'nope', ok: true }])
+ok('check marks keep order, name each check, keep "no data"', marks.map((m) => `${m.label}:${m.ok}`).join() === 'Cash flow:false,Debt:true,Growing:null')
+ok('no checks stored → no marks', checkMarks(null).length === 0)
 console.log(`${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)
