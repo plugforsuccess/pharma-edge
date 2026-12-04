@@ -84,6 +84,33 @@ export async function yahooChart(symbol: string, range: string, interval: string
   throw new YahooError(`yahoo bars ${symbol}: ${last}`)
 }
 
+// Stock splits over the past 10 years (/v8 chart, events=split; 10 so every
+// annual report behind 5 years of prices is covered) →
+// [{ date: 'YYYY-MM-DD', ratio }], ratio = new shares per old share (a
+// 5-for-1 split is 5). Used by value-levels to restate a share count the
+// latest annual report gave before a split.
+export async function yahooSplits(symbol: string): Promise<Array<{ date: string; ratio: number }>> {
+  const path = `/v8/finance/chart/${encodeURIComponent(symbol)}?range=10y&interval=3mo&events=split`
+  let last = 'no response'
+  for (const host of HOSTS) {
+    try {
+      const resp = await fetch(`https://${host}${path}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) })
+      if (!resp.ok) { last = String(resp.status); continue }
+      const r = (await resp.json())?.chart?.result?.[0]
+      if (!r) { last = 'empty'; continue }
+      const out: Array<{ date: string; ratio: number }> = []
+      for (const s of Object.values(r.events?.splits ?? {}) as Array<{ date?: number; numerator?: number; denominator?: number }>) {
+        const ratio = Number(s.numerator) / Number(s.denominator)
+        if (Number.isFinite(ratio) && ratio > 0 && s.date) out.push({ date: etDay(Number(s.date) * 1000), ratio })
+      }
+      return out.sort((a, b) => a.date.localeCompare(b.date))
+    } catch (e) {
+      last = (e as Error).message
+    }
+  }
+  throw new YahooError(`yahoo splits ${symbol}: ${last}`)
+}
+
 let cachedAuth: { cookie: string; crumb: string; expiresAt: number } | null = null
 let pendingAuth: Promise<{ cookie: string; crumb: string }> | null = null
 

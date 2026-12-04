@@ -25,6 +25,9 @@ import { useTracking } from '../hooks/useTracking'
 import { useAdvanced } from '../hooks/useAdvanced'
 import { placePins, measure as measurePins, fibLevels, autoSwing, stepPin } from '../utils/chartTools'
 import { leaderSeries } from '../utils/leaders'
+import ValueLevels from '../components/ValueLevels'
+import { useValueLevels } from '../hooks/useValueLevels'
+import { valueLevels, yearLow, ownRange } from '../utils/valueLevels'
 
 const SUITE = FEATURES.signalSuite
 // Panes that only belong to the signal suite / buy-zone rule.
@@ -43,6 +46,7 @@ const PANES_KEY = 'cm:entry-panes:v3'
 // v3: Triple ◆ + the reclaim zone were added (on by default).
 const LAYERS_KEY = 'cm:entry-layers:v3'
 const REJECTIONS_KEY = 'cm:entry-rejections'
+const VALUE_KEY = 'cm:entry-value-levels'
 const DEFAULT_LAYERS = ['triple', 'zone', 'bravoSignals', 'exits', 'swings']
 // The signal suite runs on daily (default — matches TradingView on a daily
 // chart), weekly or monthly bars. A Hardening bull this many trading days
@@ -242,6 +246,18 @@ export default function LeapsEntry() {
   // Rejection levels (owner, 2026-10-28), on by default, remembered on the device.
   const [rejections, setRejections] = useState(() => loadJson(REJECTIONS_KEY) !== false)
   const toggleRejections = () => { const next = !rejections; setRejections(next); saveJson(REJECTIONS_KEY, next) }
+  // Value levels (owner, 2026-12-02): 15× / 10× cash flow, book value and the 52-week low as
+  // lines on price and a card, for any ticker; on by default, remembered on the device. The
+  // lines depend on the company's numbers and the 52-week low only, so the live price ticking
+  // doesn't redraw them.
+  const [valueOn, setValueOn] = useState(() => loadJson(VALUE_KEY) !== false)
+  const toggleValue = () => { const next = !valueOn; setValueOn(next); saveJson(VALUE_KEY, next) }
+  const fundamentals = useValueLevels(ticker.startsWith('^') ? null : ticker)
+  const low52 = useMemo(() => yearLow(bars), [bars])
+  // The stock against its own past 5 years, from the fetched daily bars (not the live-ticking
+  // copy), so the range and its lines hold still through the session.
+  const ownR = useMemo(() => ownRange(fundamentals, data?.bars ?? null), [fundamentals, data])
+  const valueLines = useMemo(() => [...valueLevels(fundamentals, { low: low52?.price ?? null }), ...(ownR?.levels ?? [])], [fundamentals, low52?.price, ownR])
   const togglePane = (k) => {
     const next = panes.includes(k) ? panes.filter((x) => x !== k) : [...panes, k]
     setPanes(next)
@@ -424,7 +440,7 @@ export default function LeapsEntry() {
   // no price layers.
   const paneItems = (periodMode || intraBars ? SUB_PANES.filter(([k]) => !DAILY_ONLY_PANES.has(k)) : SUB_PANES).filter(([k]) => SUITE || !SUITE_PANES.has(k))
   const shownPanes = SUITE ? panes : panes.filter((k) => !SUITE_PANES.has(k))
-  const shownLayers = [...(SUITE ? layers : []), ...(rejections ? ['rejections'] : [])]
+  const shownLayers = [...(SUITE ? layers : []), ...(rejections ? ['rejections'] : []), ...(valueOn ? ['value'] : [])]
   const cbars = chart?.bars ?? bars
   // Drawing tools (owner, 2026-10-16), shared with the Charts price chart
   // per ticker on this device (cm:chart-tools:TICKER).
@@ -517,6 +533,7 @@ export default function LeapsEntry() {
               ? <LoserPanel row={riskRows[ticker]} bars={bars} owner={!!profile?.is_admin} />
               : <LeaderPanel traits={leaderNow} close={bars[bars.length - 1]?.c} asOf={bars[bars.length - 1]?.t} spyLoading={spyBars === null} advanced={advanced} quality={quality} />)}
             {!isIndex && !scanned && riskRows?.[ticker] && <RiskFactList row={riskRows[ticker]} />}
+            {!isIndex && <ValueLevels f={fundamentals} close={bars[bars.length - 1]?.c ?? null} low={low52} own={ownR} />}
             {!isIndex && !SUITE && <MilestoneLedger ticker={ticker} compact cashLine={cashLine(riskRows?.[ticker] ?? null)} />}
             {SUITE && <StatusPanel s={s} model={model} params={params} suite={suite} dailySuite={dailySuite} confirmDays={confirmDays} tfLabel={SUITE_TIMEFRAMES[suiteTf].label.toLowerCase()} conf={conf} pool={pool} trend={trend} metrics={data?.metrics ?? null} />}
             {SUITE && <SuitePanel pack={suitePack} failed={suiteData?.error && suiteData.tf === suiteTf} tf={suiteTf} holdings={holdings} onJump={jumpPeriod} onOpenPane={setExpanded}
@@ -560,7 +577,7 @@ export default function LeapsEntry() {
                   </div>
                 )}
               </div>
-              <EntryChart bars={chart.bars} model={chart.model} suite={chart.suite} conf={periodMode || !SUITE ? null : conf} tf={chart.tf} suiteLabel={intraBars ? CANDLES.find(([k]) => k === candle)[1] : SUITE_TIMEFRAMES[suiteTf].label} panes={shownPanes} layers={shownLayers} plain={!SUITE} range={range} style={chartStyle} pins={chartPins} fib={fib} picking={picking} onPick={onPick} onHover={setHover} onExpand={setExpanded} jump={jump} priceFooter={controlsRow} />
+              <EntryChart bars={chart.bars} model={chart.model} suite={chart.suite} conf={periodMode || !SUITE ? null : conf} tf={chart.tf} suiteLabel={intraBars ? CANDLES.find(([k]) => k === candle)[1] : SUITE_TIMEFRAMES[suiteTf].label} panes={shownPanes} layers={shownLayers} plain={!SUITE} range={range} style={chartStyle} pins={chartPins} fib={fib} picking={picking} onPick={onPick} onHover={setHover} onExpand={setExpanded} jump={jump} priceFooter={controlsRow} valueLevels={valueOn ? valueLines : null} />
               {/* Range + interval, a row right under the chart (owner,
                   2026-10-16: "how TradingView has the date range and interval
                   toggle a row below the chart"). */}
@@ -639,7 +656,7 @@ export default function LeapsEntry() {
               {/* What's drawn: indicator panels, then layers on the price chart. */}
               <div className="px-5 pb-3 space-y-3">
                 <ToggleGroup label="Panels" items={paneItems} isOn={(k) => panes.includes(k)} onToggle={togglePane} />
-                <ToggleGroup label="On price" items={[['rejections', 'Rejection levels'], ...(SUITE ? LAYERS : [])]} isOn={(k) => (k === 'rejections' ? rejections : layers.includes(k))} onToggle={(k) => (k === 'rejections' ? toggleRejections() : toggleLayer(k))} />
+                <ToggleGroup label="On price" items={[['rejections', 'Rejection levels'], ...(isIndex ? [] : [['value', 'Value levels']]), ...(SUITE ? LAYERS : [])]} isOn={(k) => (k === 'rejections' ? rejections : k === 'value' ? valueOn : layers.includes(k))} onToggle={(k) => (k === 'rejections' ? toggleRejections() : k === 'value' ? toggleValue() : toggleLayer(k))} />
               </div>
               <div className="px-5 py-3 border-t border-hairline flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-muted">
                 {SUITE && !periodMode && <Key className="text-green-400" glyph="▲">Buy signal</Key>}
@@ -647,6 +664,8 @@ export default function LeapsEntry() {
                 <Key className="text-amber-300" glyph="●">Golden cross</Key>
                 {rejections && <Key className="text-rose-300" glyph="—">Ceiling: rejected from below</Key>}
                 {rejections && <Key className="text-green-400" glyph="—">Floor: rejected from above</Key>}
+                {valueOn && !isIndex && <Key className="text-amber-300" glyph="┄">Value level: cash flow, book value, 52-week low</Key>}
+                {valueOn && !isIndex && ownR && <Key className="text-amber-200" glyph="┈">Own: its multiple's past 5-year range</Key>}
                 <Key className="text-rose-300" glyph="●">Death cross</Key>
                 {SUITE && !periodMode && <Key glyph={<span className="inline-block w-3 h-2.5 rounded-sm bg-green-400/15 align-middle" />}>Buy zone</Key>}
                 {shownLayers.includes('hardening') && <Key className="text-amber-300" glyph="▲">Hardening bull</Key>}
@@ -686,7 +705,7 @@ export default function LeapsEntry() {
 
       {expanded && chart && (
         <FullPane title={`${ticker} · ${paneTitle(expanded, chart.tf)}`} onClose={() => setExpanded(null)} footer={controlsRow}>
-          {(h) => <EntryChart bars={chart.bars} model={chart.model} suite={chart.suite} conf={periodMode || !SUITE ? null : conf} tf={chart.tf} suiteLabel={intraBars ? CANDLES.find(([k]) => k === candle)[1] : SUITE_TIMEFRAMES[suiteTf].label} panes={shownPanes} layers={shownLayers} plain={!SUITE} range={range} style={chartStyle} pins={chartPins} fib={fib} focus={expanded} fill={h} />}
+          {(h) => <EntryChart bars={chart.bars} model={chart.model} suite={chart.suite} conf={periodMode || !SUITE ? null : conf} tf={chart.tf} suiteLabel={intraBars ? CANDLES.find(([k]) => k === candle)[1] : SUITE_TIMEFRAMES[suiteTf].label} panes={shownPanes} layers={shownLayers} plain={!SUITE} range={range} style={chartStyle} pins={chartPins} fib={fib} focus={expanded} fill={h} valueLevels={valueOn ? valueLines : null} />}
         </FullPane>
       )}
 
