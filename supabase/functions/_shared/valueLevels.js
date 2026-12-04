@@ -72,9 +72,12 @@ const TAGS = {
   // figure subtracts both). Added to capex when under half of it — a bigger
   // figure is a one-off purchase (wireless spectrum, licences), not upkeep.
   capexExtra: ['PaymentsToAcquireIntangibleAssets', 'PaymentsToDevelopSoftware', 'PaymentsForSoftware'],
-  debtTotal: ['LongTermDebt'],
-  debtNoncurrent: ['LongTermDebtNoncurrent'],
-  debtCurrent: ['LongTermDebtCurrent'],
+  // Total debt, first tag on file at the fiscal year end (2026-12-04: CMCSA tags
+  // only DebtAndCapitalLeaseObligations and read as $0 debt; KO tags no
+  // LongTermDebt that year and an old balance stood in).
+  debtTotal: ['DebtAndCapitalLeaseObligations', 'LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities', 'LongTermDebt'],
+  debtNoncurrent: ['LongTermDebtNoncurrent', 'LongTermDebtAndCapitalLeaseObligations'],
+  debtCurrent: ['DebtCurrent', 'LongTermDebtCurrent', 'LongTermDebtAndCapitalLeaseObligationsCurrent'],
   shares: ['WeightedAverageNumberOfDilutedSharesOutstanding'],
   shortTerm: ['ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'],
 }
@@ -96,6 +99,17 @@ function annualSeries(facts, tags, unit, asOf) {
     if (!prev || f.rank < prev.rank || (f.rank === prev.rank && f.filed > prev.filed)) out.set(f.end, { end: f.end, val: f.val, filed: f.filed, rank: f.rank })
   }
   return [...out.values()].sort((x, y) => x.end.localeCompare(y.end))
+}
+// A balance dated at the period end (±7 days) in a 10-K filed by asOf: the
+// first tag in the list that has one, its latest filing. null when none does.
+function balanceAt(facts, tags, end, asOf) {
+  let best = null
+  for (const f of factsFor(facts, tags, 'USD')) {
+    if (f.start || !f.end || !f.filed || f.filed > asOf || !isAnnualForm(f.form)) continue
+    if (Math.abs(Date.parse(f.end) - Date.parse(end)) > 7 * DAY) continue
+    if (!best || f.rank < best.rank || (f.rank === best.rank && f.filed > best.filed)) best = f
+  }
+  return best ? best.val : null
 }
 // The point-in-time value at (or just before) a period end, from filings by asOf.
 function instantAt(facts, tags, unit, end, asOf) {
@@ -173,8 +187,11 @@ export function companyFundamentals(facts, asOf) {
   const firsts = firstFiledByEnd(facts, TAGS.ocf, 'USD', asOf)
   const sbc = near(annualSeries(facts, T.sbc, 'USD', asOf), end)?.val ?? null
   const fcf = fcfOf(last)
-  const debt = instantAt(facts, TAGS.debtTotal, 'USD', end, asOf)
-    ?? ((instantAt(facts, TAGS.debtNoncurrent, 'USD', end, asOf) ?? 0) + (instantAt(facts, TAGS.debtCurrent, 'USD', end, asOf) ?? 0))
+  // Debt as of this fiscal year end only — never an older balance. Nothing on
+  // file for the year = unknown (the debt check reads "no data"), not zero.
+  const nonCur = balanceAt(facts, TAGS.debtNoncurrent, end, asOf)
+  const cur = balanceAt(facts, TAGS.debtCurrent, end, asOf)
+  const debt = balanceAt(facts, TAGS.debtTotal, end, asOf) ?? (nonCur == null && cur == null ? null : (nonCur ?? 0) + (cur ?? 0))
   return {
     known: true,
     kind: isFinancialFacts(facts) ? 'financial' : 'company',
@@ -294,12 +311,12 @@ export function valueChecks(f, p = VALUE) {
   const avg3 = known && n >= 3 ? ys.slice(-3).reduce((a, y) => a + y.fcf, 0) / 3 : null
   const base = n >= 3 ? ys[0] : null // 3 fiscal years before the latest (2 when only 3 are on file)
   const positive = ys.filter((y) => y.fcf > 0).length
-  const de = f.equity > 0 ? (f.debt ?? 0) / f.equity : null
+  const de = f.equity > 0 && f.debt != null ? f.debt / f.equity : null
   const backing = f.netIncome > 0 && f.fcf != null ? f.fcf / f.netIncome : null
   return [
     { key: 'cash', ok: avg3 == null ? null : f.fcf > 0 && avg3 > 0, fcf: f.fcf, avg3 },
     { key: 'growth', ok: base == null || !known ? null : f.fcf > base.fcf && positive >= Math.min(p.positiveYearsMin, n), base: base?.fcf ?? null, baseEnd: base?.end ?? null, positive, n },
-    { key: 'debt', ok: f.equity == null ? null : f.equity > 0 && de < p.debtToEquityMax, ratio: de, negativeEquity: f.equity != null && f.equity <= 0 },
+    { key: 'debt', ok: f.equity == null ? null : f.equity <= 0 ? false : f.debt == null ? null : de < p.debtToEquityMax, ratio: f.debt == null ? null : de, negativeEquity: f.equity != null && f.equity <= 0 },
     { key: 'backing', ok: f.netIncome == null || f.fcf == null ? null : f.netIncome > 0 && backing >= p.cashPerProfitMin, ratio: backing, netIncome: f.netIncome },
   ]
 }

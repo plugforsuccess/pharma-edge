@@ -22,6 +22,12 @@ const f = companyFundamentals(co(base), '2026-06-01')
 ok('latest fiscal year, free cash flow = operating cash flow − capex', f.known && f.kind === 'company' && f.end === '2025-12-31' && f.fcf === 500 && f.shares === 100)
 ok('stock pay taken off separately', f.sbc === 50 && f.fcfAfterPay === 450)
 ok('equity and debt at the fiscal year end', f.equity === 4000 && f.debt === 1000 && f.netIncome === 500)
+const noDebt = { ...base }; delete noDebt.LongTermDebt
+const dOf = (extra) => companyFundamentals(co({ ...noDebt, ...extra }), '2026-06-01').debt
+ok('total debt incl. leases is read first (CMCSA)', dOf({ DebtAndCapitalLeaseObligations: ['USD', [inst(2026, 1200)]], LongTermDebt: ['USD', [inst(2026, 900)]] }) === 1200)
+ok('no total → noncurrent + current (XOM)', dOf({ LongTermDebtAndCapitalLeaseObligations: ['USD', [inst(2026, 700)]], DebtCurrent: ['USD', [inst(2026, 200)]] }) === 900)
+ok('an older balance never stands in (KO)', dOf({ LongTermDebt: ['USD', [inst(2025, 800)]] }) === null)
+ok('no debt on file → unknown, debt check has no data', (() => { const g = companyFundamentals(co(noDebt), '2026-06-01'); return g.debt === null && valueChecks(g).find((c) => c.key === 'debt').ok === null })())
 ok('four years, oldest first', f.years.map((y) => y.fcf).join() === '300,350,400,500')
 ok('point in time: before the 2026 report only FY2024 counts', companyFundamentals(co(base), '2026-01-15').fcf === 400)
 ok('nothing filed → unknown', !companyFundamentals(co(base), '2022-06-01').known && !companyFundamentals(null, '2026-06-01').known)
