@@ -607,3 +607,7 @@ year. Consequence: the Far above list stays facts only, with no reversal, sell
 or short wording; its footer already says expensive stocks can keep rising.
 Nothing is built on it. Same family as the 2026-10 results: sell signals, puts
 and the Fade Screen did not hold up either.
+
+## 2026-12-04 — Leaders bought in their cheap months vs any month (rules fixed before the run)
+
+Owner: "Yes" (Strong stocks, bought only in their cheap months, against buying them on any day). `scripts/leader-cheap-test.mjs`. Every month end over 10 years where the stock meets the live Leaders rule; its price ÷ free cash flow against its usual (12 / 36 / 60-month median, point in time). Groups: under by 20%+, under by 0–20%, over by 0–25%, over by 25%+, no multiple. Outcome: stock return 3 / 6 / 12 months later minus SPY. **Reading rule:** cheap entry helps only if, at 6M and 12M vs SPY, leader months under their usual beat leader months over it in at least two of the three windows, in most entry years, and the same-stock comparison agrees (cheap better in > 55% of stocks). Survivors only; stock returns, not the LEAPS.

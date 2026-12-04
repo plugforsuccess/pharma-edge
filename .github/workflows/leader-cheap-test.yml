@@ -1,0 +1,35 @@
+# Research only: Strong stocks bought in their cheap months vs any month
+# (owner, 2026-12-04).
+# scripts/leader-cheap-test.mjs — month ends over 5 years, point-in-time
+# multiples, forward 3 / 6 / 12M returns vs the same month's median.
+# Prints only; writes nothing. Dispatch only.
+
+name: Leader cheap test
+
+on:
+  push:
+    branches: ['claude/leader-cheap-test']
+    paths: ['scripts/leader-cheap-test.mjs', '.github/workflows/leader-cheap-test.yml']
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: 'Comma-separated tickers (blank = the whole universe)'
+        default: ''
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run -s leaders:check
+      - run: node scripts/leader-cheap-test.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          TICKERS: ${{ inputs.tickers || '' }}
