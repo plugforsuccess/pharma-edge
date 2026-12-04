@@ -176,5 +176,10 @@ ok('no capex → no cash-flow or cash lines', !valueLevels(nc, { close: 50, low:
 ok('no capex → cash-flow checks have no data', (() => { const c = byKey(valueChecks(nc)); return c.cash.ok === null && c.growth.ok === null && c.backing.ok === null && c.debt.ok === true })())
 ok('oil capex tag is read', companyFundamentals(co({ ...noCap, PaymentsToAcquireOilAndGasPropertyAndEquipment: ['USD', years([100, 100, 100, 100])] }), '2026-06-01').fcf === 500)
 
+// …and a count a thousand times over the cover count (PKG 2025: 89,213M vs 89M).
+const pkg = co({ ...base, WeightedAverageNumberOfDilutedSharesOutstanding: ['shares', [...years([100e6, 100e6, 100e6]), fy(2026, 100e9)]] })
+pkg.facts.dei = { EntityCommonStockSharesOutstanding: { units: { shares: [{ end: '2026-01-31', val: 99e6, filed: '2026-02-20' }] } } }
+ok('a count tagged a thousand times too large is dropped for the cover count', companyFundamentals(pkg, '2026-06-01').shares === 99e6)
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

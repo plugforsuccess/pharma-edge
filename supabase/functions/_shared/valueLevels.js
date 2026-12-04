@@ -147,7 +147,10 @@ export function companyFundamentals(facts, asOf) {
   // tagging slip: it's dropped and that 10-K's cover count stands in.
   const covers = (compactFacts(facts).sharesOut ?? []).filter((x) => x.filed <= asOf && x.val > 0)
   const coverMax = covers.reduce((m, x) => Math.max(m, x.val), 0)
-  const shS = annualSeries(facts, TAGS.shares, 'shares', asOf).filter((x) => !(coverMax > 0 && x.val * SCALE_SLIP < coverMax))
+  // …and the other way (PKG's 2025 10-K: 89,213M against 89M on the cover).
+  const coverMin = covers.reduce((m, x) => Math.min(m, x.val), Infinity)
+  const shS = annualSeries(facts, TAGS.shares, 'shares', asOf)
+    .filter((x) => !(coverMax > 0 && x.val * SCALE_SLIP < coverMax) && !(coverMin < Infinity && x.val > coverMin * SCALE_SLIP))
   let sh = near(shS, end)
   if (!sh) {
     const cover = covers.filter((x) => x.filed >= last.filed && Date.parse(x.filed) - Date.parse(last.filed) <= 120 * DAY)
