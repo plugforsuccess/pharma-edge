@@ -528,6 +528,9 @@ export default function LeapsEntry() {
   const rangeChange = shown && rangeBar?.c > 0 ? shown.c / rangeBar.c - 1 : null
   const rangeLabel = range.key === 'Max' ? 'all time' : range.key === 'YTD' ? 'this year' : `past ${range.key}`
 
+  // Back to a list lands on this stock's row (Charts reads it on a back navigation).
+  useEffect(() => { try { sessionStorage.setItem('cm:return-ticker', ticker) } catch { /* storage off */ } }, [ticker])
+
   return (
     <div className="px-4 py-4 pb-24 max-w-md md:max-w-3xl mx-auto">
       <header className="flex items-center gap-2 mb-4">
@@ -540,7 +543,6 @@ export default function LeapsEntry() {
           <ArrowLeft size={18} />
         </Link>
         <div className="flex-1 min-w-0">
-          <div className="text-[11px] uppercase tracking-[0.14em] text-muted font-semibold">{advanced ? 'LEAPS entry' : 'Chart'}</div>
           <h1 className="text-lg font-semibold leading-tight">{ticker}</h1>
           {SUITE && bars?.length > 0 && <TripleChips daily={dailyTriple} weekly={weekly?.triple ?? (weeklyData?.error ? false : null)} />}
         </div>
