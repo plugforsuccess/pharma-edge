@@ -12,28 +12,34 @@ import clsx from 'clsx'
 import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { Sparkline } from '../components/ConfluenceLeaders'
-import { valueList, underLabel } from '../utils/valueList'
+import { valueList, underLabel, aboveList, aboveLabel } from '../utils/valueList'
 
-const FILTER_KEY = 'cm:value-list-filter'
-const FILTERS = [['all', 'All'], ['checks', 'Passes every check'], ['cash', 'Burning cash']]
+const FILTER_KEY = 'cm:value-list-filter:v2' // v2: opens on Passes every check (owner, 2026-12-04)
+const SIDE_KEY = 'cm:value-list-side'
+const FILTERS = [['checks', 'Passes every check'], ['all', 'All'], ['cash', 'Burning cash'], ['banks', 'Banks']]
 const day = (t) => (t ? new Date(`${t}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '')
 const price = (x) => (x == null ? '—' : `$${x >= 100 ? x.toFixed(0) : x.toFixed(2)}`)
 const pct = (g) => `${g < 0 ? '−' : '+'}${Math.abs(g * 100).toFixed(0)}%`
-const load = () => { try { return localStorage.getItem(FILTER_KEY) ?? 'all' } catch { return 'all' } }
+const load = (k, d) => { try { return localStorage.getItem(k) ?? d } catch { return d } }
+const save = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
 
 export default function ValueList() {
   const [rows, setRows] = useState(undefined)
-  const [filter, setFilter] = useState(load)
-  const pick = (k) => { setFilter(k); try { localStorage.setItem(FILTER_KEY, k) } catch { /* private mode */ } }
+  const [filter, setFilter] = useState(() => load(FILTER_KEY, 'checks'))
+  const pick = (k) => { setFilter(k); save(FILTER_KEY, k) }
+  // Under / Far above (owner, 2026-12-04: overvalued stocks "should be pushed too").
+  const [side, setSide] = useState(() => load(SIDE_KEY, 'under'))
+  const pickSide = (k) => { setSide(k); save(SIDE_KEY, k) }
   useEffect(() => {
     let cancelled = false
-    supabase.from('value_peers').select('ticker, grp, kind, close, as_of, levels, at_levels, checks_met, checks_n, spark, pfcf, pb').limit(2000)
+    supabase.from('value_peers').select('ticker, grp, kind, close, as_of, levels, at_levels, checks_met, checks_n, spark, pfcf, pb, own_above, own_high, grp_above').limit(2000)
       .then(({ data, error }) => { if (!cancelled) setRows(error ? null : data ?? []) })
     return () => { cancelled = true }
   }, [])
   const asOf = useMemo(() => (rows ?? []).reduce((m, r) => (r.as_of > m ? r.as_of : m), ''), [rows])
   const list = useMemo(() => valueList(rows, { filter, today: asOf || null }), [rows, filter, asOf])
-  const total = useMemo(() => valueList(rows, { today: asOf || null }).length, [rows, asOf])
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map(([k]) => [k, valueList(rows, { filter: k, today: asOf || null }).length])), [rows, asOf])
+  const above = useMemo(() => aboveList(rows, { today: asOf || null }), [rows, asOf])
   const scanned = rows?.filter((r) => Array.isArray(r.levels)).length ?? 0
 
   return (
@@ -42,32 +48,56 @@ export default function ValueList() {
         <ArrowLeft size={16} aria-hidden /> Leaders
       </Link>
       <div className="mt-1 text-[11px] text-muted">{asOf ? `As of ${day(asOf)} close` : 'Updated after each close'}{scanned ? ` · ${scanned} stocks checked` : ''}</div>
-      <h1 className="mt-0.5 text-[28px] leading-9 font-semibold tracking-tight">Under value levels</h1>
-      <p className="text-sm text-subtle">Stocks trading at or under a price their own numbers set: 10× or 15× free cash flow, book value, or cash per share.</p>
+      <h1 className="mt-0.5 text-[28px] leading-9 font-semibold tracking-tight">{side === 'under' ? 'Under value levels' : 'Far above value levels'}</h1>
+      <p className="text-sm text-subtle">{side === 'under'
+        ? 'Stocks trading at or under a price their own numbers set: 10× or 15× free cash flow, book value, or cash per share.'
+        : 'Stocks priced far above their own cash flow: at least two of the three facts below.'}</p>
 
-      <div className="mt-3 flex gap-2 overflow-x-auto -mx-1 px-1">
-        {FILTERS.map(([k, label]) => (
-          <button key={k} type="button" onClick={() => pick(k)}
-            className={clsx('shrink-0 min-h-[36px] px-3.5 rounded-full text-sm border', filter === k ? 'bg-fg text-bg border-fg' : 'border-border text-subtle hover:text-fg')}>
-            {label}{k === 'all' && total ? ` ${total}` : ''}
+      <div className="mt-3 grid grid-cols-2 p-1 rounded-full bg-card border border-border">
+        {[['under', 'Under', counts.checks], ['above', 'Far above', above.length]].map(([k, label, n]) => (
+          <button key={k} type="button" onClick={() => pickSide(k)}
+            className={clsx('min-h-[36px] rounded-full text-sm', side === k ? 'bg-fg text-bg font-medium' : 'text-subtle hover:text-fg')}>
+            {label}{n ? ` · ${n}` : ''}
           </button>
         ))}
       </div>
 
+      {side === 'under' && (
+        <div className="mt-3 flex gap-2 overflow-x-auto -mx-1 px-1">
+          {FILTERS.map(([k, label]) => (
+            <button key={k} type="button" onClick={() => pick(k)}
+              className={clsx('shrink-0 min-h-[36px] px-3.5 rounded-full text-sm border', filter === k ? 'bg-fg text-bg border-fg' : 'border-border text-subtle hover:text-fg')}>
+              {label}{counts[k] ? ` ${counts[k]}` : ''}
+            </button>
+          ))}
+        </div>
+      )}
+
       {rows === undefined && <div className="mt-6 text-sm text-muted">Loading…</div>}
       {rows === null && <div className="mt-6 text-sm text-red-300">Couldn't load the list.</div>}
       {rows?.length > 0 && !scanned && <div className="mt-6 text-sm text-muted">The list fills after tonight's close. Check back tomorrow.</div>}
-      {scanned > 0 && list.length === 0 && <div className="mt-6 text-sm text-subtle">No stock fits this filter today.</div>}
-
-      {list.length > 0 && (
+      {side === 'under' && scanned > 0 && list.length === 0 && <div className="mt-6 text-sm text-subtle">No stock fits this filter today.</div>}
+      {side === 'under' && list.length > 0 && (
         <ul className="mt-4 bg-card border border-border rounded-2xl divide-y divide-hairline overflow-hidden">
           {list.map((r) => <Row key={r.ticker} r={r} />)}
         </ul>
       )}
 
-      <p className="mt-4 text-[11px] text-muted">
+      {side === 'above' && scanned > 0 && above.length === 0 && <div className="mt-6 text-sm text-subtle">No stock has two of the facts today.</div>}
+      {side === 'above' && above.length > 0 && (
+        <ul className="mt-4 bg-card border border-border rounded-2xl divide-y divide-hairline overflow-hidden">
+          {above.map((r) => <AboveRow key={r.ticker} r={r} />)}
+        </ul>
+      )}
+      {side === 'above' && (
+        <p className="mt-4 text-[11px] text-muted">
+          The facts: its price-to-free-cash-flow is in the highest 5% of its own past 5 years; it is higher than 90% of the stocks it trades with; it is 40× free cash flow or more. Expensive stocks can keep rising for a long time. These are prices, not a call that they will fall.
+        </p>
+      )}
+
+      {side === 'under' && <p className="mt-4 text-[11px] text-muted">
         Levels come from each company's latest annual report (cash per share from its latest quarter), checked against the last close. A stock can be cheap because the business is shrinking; the checks show free cash flow, its trend, debt and whether profit is backed by cash. The list covers the app's {scanned || '~540'} tracked stocks, not the whole market.
-      </p>
+      </p>}
       <p className="mt-2 text-[11px] text-muted">General information, the same for every subscriber — not personalized investment advice. Not a forecast: a stock can fall through every level.</p>
     </div>
   )
@@ -103,6 +133,35 @@ function Row({ r }) {
           <div className={clsx('mt-1.5 text-[11px]', r.allChecks ? 'text-green-400' : r.checks_n ? 'text-subtle' : 'text-muted')}>
             {r.checks_n ? `${r.checks_met} of ${r.checks_n} company checks met` : 'No company checks on file'}
           </div>
+        </div>
+        <div className="shrink-0 flex items-center gap-2 pt-1">
+          <Sparkline values={spark} className={clsx('w-16', up ? 'text-green-400' : 'text-red-400')} height={28} />
+          <ChevronRight size={14} className="text-muted" aria-hidden />
+        </div>
+      </Link>
+    </li>
+  )
+}
+
+// Far above: ticker, price, group, one red-tinted chip per fact lit. Tap → the chart.
+function AboveRow({ r }) {
+  const spark = Array.isArray(r.spark) && r.spark.length > 2 ? r.spark.map(Number) : null
+  const up = spark ? spark[spark.length - 1] >= spark[0] : true
+  return (
+    <li>
+      <Link to={`/charts/entry/${encodeURIComponent(r.ticker)}`} className="flex items-start gap-3 px-4 py-3 hover:bg-white/[0.02]">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-baseline gap-2">
+            <span className="text-base font-semibold text-fg">{r.ticker}</span>
+            <span className="text-sm font-mono-tab text-subtle">{price(Number(r.close))}</span>
+            {r.grp && <span className="text-[11px] text-muted truncate">{r.grp}</span>}
+          </div>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {r.facts.map((k) => (
+              <span key={k} className="text-[11px] px-2 py-0.5 rounded-full bg-red-400/10 text-rose-300 border border-red-400/20 whitespace-nowrap">{aboveLabel(k, r)}</span>
+            ))}
+          </div>
+          {r.own_high > 0 && <div className="mt-1.5 text-[11px] text-subtle">Its own high end: {Number(r.own_high) >= 10 ? Number(r.own_high).toFixed(0) : Number(r.own_high).toFixed(1)}× cash flow</div>}
         </div>
         <div className="shrink-0 flex items-center gap-2 pt-1">
           <Sparkline values={spark} className={clsx('w-16', up ? 'text-green-400' : 'text-red-400')} height={28} />
