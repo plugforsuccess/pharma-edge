@@ -504,3 +504,28 @@ export function impliedGrowth(pfcf, p = PRICED) {
   const g = (r) => Math.pow((pfcf * Math.pow(1 + r, p.years)) / p.endMultiple, 1 / p.years) - 1
   return { flat: g(0), withReturn: g(p.ret), endMultiple: p.endMultiple, years: p.years, ret: p.ret }
 }
+
+// How often companies cleared a growth bar (owner, 2026-12-04: "can we
+// calculate probability from this card?" → "Yes"): the share of past company
+// stretches, in the same size group, whose yearly growth over H years was at
+// least g — read from the quantiles in src/data/growthBaseRates.json
+// (scripts/growth-base-rates.mjs). A base rate for companies like it, not this
+// company's chance.
+export function sizeGroup(rates, value) {
+  if (!(value > 0) || !rates?.sizes) return null
+  const cuts = [1e8, 1e9, 1e10]
+  return rates.sizes[cuts.filter((c) => value >= c).length] ?? null
+}
+export function baseRate(rates, { metric = 'fcf', years, size, growth }) {
+  const grp = rates?.groups?.[`${metric}|${years}|${size}`]
+  if (!grp || growth == null) return null
+  const q = grp.q
+  if (growth <= q[0]) return { share: 1, n: grp.n }
+  if (growth > q[100]) return { share: 0, n: grp.n }
+  let i = 0
+  while (i < 100 && q[i + 1] < growth) i++
+  // q[i] < growth ≤ q[i + 1]: interpolate the percentile.
+  const span = q[i + 1] - q[i]
+  const pctl = (i + (span > 0 ? (growth - q[i]) / span : 1)) / 100
+  return { share: Math.max(0, Math.min(1, 1 - pctl)), n: grp.n }
+}

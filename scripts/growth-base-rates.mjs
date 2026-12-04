@@ -2,8 +2,8 @@
 // calculate probability from this card?" → "Yes"). How often did companies, in
 // the past, grow free cash flow (and sales) by at least X% a year over 5 and
 // 10 years? Built from SEC's bulk XBRL file (companyfacts.zip), which holds every
-// filer — including companies later bought, merged or bankrupt — so the table
-// isn't only today's survivors.
+// filer, delisted ones included. Stretches cut short because a company stopped
+// filing (bought out or failed) are counted apart, not in the rates.
 //
 // Per company: annual figures from 10-Ks (≈ 1-year periods, latest restatement
 // of each year). Free cash flow = operating cash flow − capital spending, only
