@@ -17,6 +17,12 @@ import { VALUE, valueLevels, valueRatios, valueChecks, shareAbove } from '../uti
 //          multiple, where it ranks among those days, and the low / typical /
 //          high multiple priced on today's figure. A fixed 15× fits no
 //          industry; this is the stock's own yardstick. null = not shown.
+//   peers  peerRange(...) + { grp, asOf }: the stock against its industry
+//          group (value_peers, nightly) — today's multiple and its rank in
+//          the group, then the group's lower quarter / typical / upper
+//          quarter multiple, each as the price it makes on this stock's own
+//          figure. The group is the industry fund the stock trades with
+//          (themes.js), not an official sector code. null = not shown.
 
 const money = (x) => (x == null ? '—' : `$${Number(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
 function big(x) {
@@ -103,7 +109,47 @@ function OwnRange({ own, r, close }) {
   )
 }
 
-export default function ValueLevels({ f, close, low, own = null }) {
+// "Against its group": the same layout as OwnRange, on the group's multiples.
+function PeerRange({ peers, r, close }) {
+  const word = peers.metric === 'cf' ? 'cash flow' : 'book'
+  const today = peers.metric === 'cf' ? r.pfcf : r.pb
+  const above = shareAbove(peers, today)
+  const rank = above == null ? null : above >= 0.5 ? `lower than ${Math.round(above * 100)}% of the group` : `higher than ${Math.round((1 - above) * 100)}% of the group`
+  const names = { peerHigh: 'Upper quarter', peerMid: 'Typical', peerLow: 'Lower quarter' }
+  return (
+    <>
+      <div className="px-5 pt-3 pb-1 border-t border-hairline text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">Against its group · {peers.grp}</div>
+      <ul className="divide-y divide-hairline">
+        <li className="px-5 py-3 flex items-center gap-3 min-h-[56px]">
+          <span className="flex-1 min-w-0 text-sm text-fg">Today</span>
+          <span className="text-right shrink-0">
+            <span className="block text-sm font-mono-tab text-fg whitespace-nowrap">{today == null ? `no ${word} multiple` : `${times(today)} ${word}`}</span>
+            {rank && <span className="block text-[11px] text-amber-300 whitespace-nowrap">{rank}</span>}
+          </span>
+        </li>
+        {peers.levels.map((l) => (
+          <li key={l.key} className="px-5 py-3 flex items-center gap-3 min-h-[56px]">
+            <span className="flex-1 min-w-0">
+              <span className="block text-sm text-fg">{names[l.key]}</span>
+              <span className="block text-[11px] text-muted">{times(l.mult)} {word}</span>
+            </span>
+            {l.price > 0 && (
+              <span className="text-right shrink-0">
+                <span className="block text-sm font-mono-tab text-fg whitespace-nowrap">{money(l.price)}</span>
+                <span className="block text-[11px] text-muted whitespace-nowrap">{gapText(close > 0 ? close / l.price - 1 : null)}</span>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="px-5 py-3 border-t border-hairline text-xs text-subtle">
+        Half of the {peers.n} stocks in this group sit between the lower and upper quarter{peers.none ? `; ${peers.none} more have no ${word} multiple` : ''}. Prices show each group multiple on this stock's own {peers.metric === 'cf' ? 'cash flow' : 'book value'}. The group is the industry fund it trades with, as of the {dayLabel(peers.asOf)} close.
+      </p>
+    </>
+  )
+}
+
+export default function ValueLevels({ f, close, low, own = null, peers = null }) {
   const levels = valueLevels(f, { close, low: low?.price ?? null })
   const r = valueRatios(f, close)
   const checks = valueChecks(f)
@@ -161,6 +207,7 @@ export default function ValueLevels({ f, close, low, own = null }) {
         </p>
       )}
       {own && <OwnRange own={own} r={r} close={close} />}
+      {peers && <PeerRange peers={peers} r={r} close={close} />}
       {checks.length > 0 && (
         <>
           <div className="px-5 pt-3 pb-1 border-t border-hairline text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">Company checks</div>

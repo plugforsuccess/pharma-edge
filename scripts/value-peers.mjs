@@ -1,0 +1,99 @@
+// Nightly: every universe ticker's price multiples and industry group →
+// value_peers, so the entry chart's Value levels card can show a stock
+// against the stocks that trade with it (owner, 2026-12-02: "industry sector
+// standard to see how far variances are known to stretch"). Facts only;
+// feeds no rule or ranking. DRY_RUN=true reports without writing.
+//
+//   group         themeOf (src/utils/themes.js): the industry fund the
+//                 ticker's last 120 daily moves track — the Leaders grouping
+//   fundamentals  the value-levels edge function (SEC annual report, share
+//                 count restated for splits) — the same answer the card gets,
+//                 so a peer's multiple and the stock's own are built alike
+//   row           peerRow (src/utils/valueLevels.js) at the latest close
+//
+// A night that prices under half the universe writes nothing (the stored
+// rows stand); the card ignores rows older than 10 days.
+import { createClient } from '@supabase/supabase-js'
+import { CHART_TICKERS } from '../src/lib/chartTickers.js'
+import { isFund } from '../src/utils/quality.js'
+import { THEMES, themeOf, returnsByDate } from '../src/utils/themes.js'
+import { peerRow, peerRange, PEER } from '../src/utils/valueLevels.js'
+import { dailyBars, mapLimit, sources } from './lib/marketData.mjs'
+
+const DRY = /^(1|true)$/i.test(process.env.DRY_RUN ?? '')
+const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY
+if (!url || !key) { console.error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required'); process.exit(1) }
+const db = createClient(url, key, { auth: { persistSession: false } })
+// A dry run that can't reach its data reports and stops cleanly; a real run fails loudly.
+const stop = (msg) => { console.log(msg); process.exit(DRY ? 0 : 1) }
+
+let tickers = CHART_TICKERS.filter((t) => !isFund(t.symbol, t.label ?? '') && !THEMES.some(([etf]) => etf === t.symbol)).map((t) => t.symbol)
+if (process.env.TICKERS) tickers = process.env.TICKERS.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean)
+console.log(`${tickers.length} tickers${DRY ? ' · DRY RUN' : ''}`)
+
+// 1. The industry funds, then each ticker's bars → group + latest close.
+const fundReturns = new Map()
+for (const [etf] of THEMES) {
+  try { fundReturns.set(etf, returnsByDate(await dailyBars(etf))) } catch (e) { console.log(`  fund ${etf} unavailable (${e.message})`) }
+  if (fundReturns.size === 0 && [...THEMES].findIndex(([x]) => x === etf) >= 4) stop('No price data reachable (Yahoo refused and the edge fallback failed) — is the Supabase project running?')
+}
+const priced = new Map()
+await mapLimit(tickers, 4, async (tk) => {
+  try {
+    const bars = await dailyBars(tk)
+    const last = bars.at(-1)
+    if (bars.length >= 60 && last?.c > 0) priced.set(tk, { close: last.c, asOf: String(last.t), theme: themeOf(tk, bars, fundReturns) })
+  } catch (e) { /* counted below */ }
+})
+console.log(`priced ${priced.size} of ${tickers.length} (Yahoo ${sources.yahoo} / edge ${sources.edge}) · funds ${fundReturns.size} of ${THEMES.length}`)
+if (!priced.size) stop('No ticker could be priced.')
+
+// 2. Fundamentals from the value-levels edge function.
+async function fundamentals(tk) {
+  const resp = await fetch(`${url}/functions/v1/value-levels`, {
+    method: 'POST', headers: { Authorization: `Bearer ${key}`, apikey: key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ticker: tk }), signal: AbortSignal.timeout(45000),
+  })
+  const body = await resp.json().catch(() => null)
+  if (!resp.ok || !body?.success) throw new Error(`value-levels ${resp.status} ${body?.error ?? ''}`.trim())
+  return { ...body.fundamentals, splitsChecked: body.splits_checked === true }
+}
+const rows = []
+const skipped = { unknown: 0, splits: 0, failed: 0 }
+let firstError = null, done = 0
+await mapLimit([...priced.keys()], 2, async (tk) => {
+  const p = priced.get(tk)
+  try {
+    const f = await fundamentals(tk)
+    const row = peerRow(f, p.close)
+    if (!row) { if (!f.known) skipped.unknown++; else skipped.splits++; return }
+    rows.push({ ticker: tk, grp: p.theme?.name ?? null, ...row, close: p.close, as_of: p.asOf })
+  } catch (e) {
+    skipped.failed++
+    firstError ??= e.message
+  } finally {
+    done++
+    if (done === 8 && skipped.failed === 8) stop(`value-levels isn't answering (${firstError}) — it ships with the Value levels pull request and needs the Supabase project running.`)
+  }
+}, 250)
+console.log(`rows ${rows.length} · no annual report / not a filer ${skipped.unknown} · split history unchecked ${skipped.splits} · failed ${skipped.failed}${firstError ? ` (first: ${firstError})` : ''}`)
+
+// 3. Report by group.
+const groups = new Map()
+for (const r of rows) { const g = r.grp ?? '(moves on its own)'; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r) }
+const x = (m) => (m == null ? '—' : `${m >= 10 ? m.toFixed(0) : m.toFixed(1)}×`)
+console.log('\ngroup                    stocks   price / cash flow: lower quarter · typical · upper quarter   price / book: typical')
+for (const [g, list] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
+  const cf = peerRange(list, { ticker: null, metric: 'cf', base: 1 })
+  const bk = peerRange(list, { ticker: null, metric: 'book', base: 1 }, { ...PEER, min: 3 })
+  const pbAll = list.map((r) => Number(r.pb)).filter((m) => m > 0).sort((a, b) => a - b)
+  console.log(`${g.padEnd(24)} ${String(list.length).padStart(5)}    ${cf ? `${x(cf.low)} · ${x(cf.mid)} · ${x(cf.high)}  (${cf.n} with a multiple, ${cf.none} without)` : 'too few with a multiple'.padEnd(40)}   ${bk ? `banks ${x(bk.mid)}` : pbAll.length ? x(pbAll[Math.floor(pbAll.length / 2)]) : '—'}`)
+}
+
+if (DRY) { console.log('\nDry run — nothing written.'); process.exit(0) }
+if (rows.length < tickers.length / 2) { console.error(`\nOnly ${rows.length} of ${tickers.length} tickers have a row — not writing; the stored rows stand.`); process.exit(1) }
+for (let k = 0; k < rows.length; k += 200) {
+  const { error } = await db.from('value_peers').upsert(rows.slice(k, k + 200).map((r) => ({ ...r, updated_at: new Date().toISOString() })), { onConflict: 'ticker' })
+  if (error) { console.error('upsert failed', error.message); process.exit(1) }
+}
+console.log(`\nWrote ${rows.length} value_peers rows.`)

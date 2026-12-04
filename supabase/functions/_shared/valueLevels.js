@@ -16,6 +16,7 @@
 //   valueRatios(f, close)             per-share figures and price multiples
 //   valueChecks(f)                    the health checks (data only; the card writes the words)
 //   ownRange(f, bars)                 the stock against its own past 5 years (below)
+//   peerRow(f, close) / peerRange()   the stock against its industry group (below)
 
 export const VALUE = Object.freeze({
   multiples: [15, 10],      // price lines at 15× and 10× free cash flow per share
@@ -262,4 +263,44 @@ export function shareAbove(range, m) {
   let lo = 0, hi = range.sorted.length
   while (lo < hi) { const mid = (lo + hi) >> 1; if (range.sorted[mid] <= m) lo = mid + 1; else hi = mid }
   return 1 - lo / range.sorted.length
+}
+
+// Against its group (owner, 2026-12-02: "industry sector standard to see how
+// far variances are known to stretch" → "Build it"): the same multiple across
+// the stocks that trade with it. The group is the industry fund a stock's daily
+// moves have tracked most closely (themes.js — Chips • AI, Oil, Regional banks
+// …), the grouping Leaders already uses; it is co-movement, not an official
+// sector code. One value_peers row per universe ticker, written nightly by
+// scripts/value-peers.mjs. Lower / upper quarter = the 25th / 75th percentile
+// ("half the group sits between them" — groups are a few dozen names, too few
+// for the 5th / 95th); under 6 peers with a multiple nothing is shown.
+export const PEER = Object.freeze({ lo: 0.25, hi: 0.75, min: 6 })
+
+// A ticker's row for value_peers, from its fundamentals and last close.
+// pfcf / pb are null where they don't apply (banks have no cash-flow multiple,
+// a negative base has none); fcf_negative marks companies burning cash so the
+// card can say how many peers have no multiple. null when the record is
+// unknown or its split history couldn't be checked (the basis may be wrong).
+export function peerRow(f, close) {
+  if (!f?.known || f.splitsChecked === false || !(close > 0)) return null
+  const r = valueRatios(f, close)
+  return { kind: f.kind, pfcf: r.pfcf, pb: r.pb, fcf_negative: f.kind === 'company' && f.fcf != null && f.fcf <= 0, fiscal_end: f.end }
+}
+
+// rows: value_peers rows of one group. metric 'cf' compares companies on
+// price-to-cash-flow, 'book' compares banks and insurers on price-to-book; the
+// ticker itself is left out. base = the ticker's own per-share figure today, so
+// each group multiple reads as a price on this stock.
+//   → { metric, n, none, low, mid, high, sorted, levels: [{ key, label, price, mult }] } | null
+export function peerRange(rows, { ticker, metric, base }, p = PEER) {
+  const kind = metric === 'cf' ? 'company' : 'financial'
+  const peers = (rows ?? []).filter((r) => r.ticker !== ticker && r.kind === kind)
+  const sorted = peers.map((r) => Number(metric === 'cf' ? r.pfcf : r.pb)).filter((m) => m > 0).sort((a, b) => a - b)
+  if (sorted.length < p.min) return null
+  const at = (q) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))]
+  const low = at(p.lo), mid = at(0.5), high = at(p.hi)
+  const word = metric === 'cf' ? 'cash flow' : 'book'
+  const mk = (key, name, m) => ({ key, label: `Group ${name} ${m >= 10 ? m.toFixed(0) : m.toFixed(1)}× ${word}`, price: base > 0 ? m * base : null, mult: m })
+  return { metric, n: sorted.length, none: peers.length - sorted.length, low, mid, high, sorted,
+    levels: [mk('peerHigh', 'upper quarter', high), mk('peerMid', 'typical', mid), mk('peerLow', 'lower quarter', low)] }
 }
