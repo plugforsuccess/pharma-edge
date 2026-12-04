@@ -175,6 +175,10 @@ ok('no capex → fcf unknown', nc.fcf === null && nc.years.every((y) => y.fcf ==
 ok('no capex → no cash-flow or cash lines', !valueLevels(nc, { close: 50, low: 40 }).some((l) => l.key.startsWith('cf') || l.key === 'cash'))
 ok('no capex → cash-flow checks have no data', (() => { const c = byKey(valueChecks(nc)); return c.cash.ok === null && c.growth.ok === null && c.backing.ok === null && c.debt.ok === true })())
 ok('oil capex tag is read', companyFundamentals(co({ ...noCap, PaymentsToAcquireOilAndGasPropertyAndEquipment: ['USD', years([100, 100, 100, 100])] }), '2026-06-01').fcf === 500)
+ok('telecom capex tag is read (VZ)', companyFundamentals(co({ ...noCap, PaymentsToAcquireOtherProductiveAssets: ['USD', years([100, 100, 100, 100])] }), '2026-06-01').fcf === 500)
+ok('software / intangibles under half of capex are subtracted too (CMCSA)', companyFundamentals(co({ ...base, PaymentsToAcquireIntangibleAssets: ['USD', years([30, 30, 30, 30])] }), '2026-06-01').fcf === 470)
+ok('a purchase half of capex or more is a one-off (spectrum), left out', companyFundamentals(co({ ...base, PaymentsToAcquireIntangibleAssets: ['USD', years([80, 80, 80, 80])] }), '2026-06-01').fcf === 500)
+ok('intangibles alone are not capex', companyFundamentals(co({ ...noCap, PaymentsToAcquireIntangibleAssets: ['USD', years([30, 30, 30, 30])] }), '2026-06-01').fcf === null)
 
 // …and a count a thousand times over the cover count (PKG 2025: 89,213M vs 89M).
 const pkg = co({ ...base, WeightedAverageNumberOfDilutedSharesOutstanding: ['shares', [...years([100e6, 100e6, 100e6]), fy(2026, 100e9)]] })

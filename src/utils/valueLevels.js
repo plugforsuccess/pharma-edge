@@ -65,13 +65,19 @@ const TAGS = {
   // cash flow as free cash flow (2026-12-04).
   capex: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PaymentsForCapitalImprovements',
     'PaymentsToAcquireOilAndGasPropertyAndEquipment', 'PaymentsToAcquireOilAndGasProperty', 'PaymentsToExploreAndDevelopOilAndGasProperties',
-    'PaymentsToDevelopRealEstateAssets', 'PaymentsToAcquireAndDevelopRealEstate'],
+    'PaymentsToDevelopRealEstateAssets', 'PaymentsToAcquireAndDevelopRealEstate', 'PaymentsToAcquireOtherProductiveAssets'],
+  // Software and other intangibles some companies report apart from equipment
+  // (Comcast: $2.7B in 2025 beside $11.8B of equipment; its own free-cash-flow
+  // figure subtracts both). Added to capex when under half of it — a bigger
+  // figure is a one-off purchase (wireless spectrum, licences), not upkeep.
+  capexExtra: ['PaymentsToAcquireIntangibleAssets', 'PaymentsToDevelopSoftware', 'PaymentsForSoftware'],
   debtTotal: ['LongTermDebt'],
   debtNoncurrent: ['LongTermDebtNoncurrent'],
   debtCurrent: ['LongTermDebtCurrent'],
   shares: ['WeightedAverageNumberOfDilutedSharesOutstanding'],
   shortTerm: ['ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'],
 }
+const CAPEX_EXTRA_MAX = 0.5
 const isAnnualForm = (f) => /^10-K/.test(f ?? '')
 // Every fact across the tags, each marked with its tag's priority (0 = first).
 function factsFor(facts, tags, unit) {
@@ -137,7 +143,14 @@ export function companyFundamentals(facts, asOf) {
   const capS = annualSeries(facts, TAGS.capex, 'USD', asOf)
   // No capital spending on file for the year → free cash flow unknown (null),
   // never operating cash flow passed off as free cash flow.
-  const fcfOf = (o) => { const c = near(capS, o.end); return c ? o.val - Math.abs(c.val) : null }
+  const extraS = annualSeries(facts, TAGS.capexExtra, 'USD', asOf)
+  const fcfOf = (o) => {
+    const c = near(capS, o.end)
+    if (!c) return null
+    const x = near(extraS, o.end)
+    const extra = x && Math.abs(x.val) < Math.abs(c.val) * CAPEX_EXTRA_MAX ? Math.abs(x.val) : 0
+    return o.val - Math.abs(c.val) - extra
+  }
   const last = ocfS[ocfS.length - 1]
   const end = last.end
   // Shares for this fiscal year only — an older count would misprice every level.
