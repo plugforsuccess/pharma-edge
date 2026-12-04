@@ -42,6 +42,11 @@ async function fundamentals(tk) {
   return { ...body.fundamentals, splitsChecked: body.splits_checked === true }
 }
 
+// The S&P 500 over the same days (owner, 2026-12-04: "not the best comparison" →
+// all four yardsticks: SPY, its group, plain results, the same stock when not cheap).
+const spyBars = await dailyBars('SPY', { range: '10y' })
+const spyIdx = new Map(spyBars.map((b, i) => [String(b.t), i]))
+const spyFwd = (t, h) => { const i = spyIdx.get(t); return i != null && spyBars[i + h] ? spyBars[i + h].c / spyBars[i].c - 1 : null }
 const median = (xs) => { const s = xs.filter((x) => x != null).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null }
 const perTicker = new Map()
 let failed = 0
@@ -82,15 +87,26 @@ await mapLimit(tickers, 2, async (tk) => {
       sma /= 200; smaPrev /= 200
       const fwd = {}
       for (const [h] of H) fwd[h] = bars[i + h] ? bars[i + h].c / bars[i].c - 1 : null
-      rows.push({ month: t.slice(0, 7), pfcf: mult[i], vs, growing, uptrend: bars[i].c > sma && sma > smaPrev, fwd })
+      const spy = {}
+      for (const [h] of H) spy[h] = spyFwd(t, h)
+      rows.push({ t, spy, month: t.slice(0, 7), pfcf: mult[i], vs, growing, uptrend: bars[i].c > sma && sma > smaPrev, fwd })
     }
-    perTicker.set(tk, rows)
+    perTicker.set(tk, { rows, theme: themeOf(tk, bars, fundReturns)?.name ?? null })
   } catch { failed++ }
 }, 250)
 console.log(`tickers with rows ${perTicker.size} of ${tickers.length} · failed ${failed} · Yahoo ${sources.yahoo} / edge ${sources.edge}`)
 
 const all = []
-for (const [tk, rows] of perTicker) for (const r of rows) all.push({ tk, ...r })
+for (const [tk, { rows, theme }] of perTicker) for (const r of rows) all.push({ tk, theme, ...r })
+// Group median per month and horizon, leaving the stock itself out (6+ peers).
+const grpRets = new Map()
+for (const r of all) if (r.theme) for (const [h] of H) if (r.fwd[h] != null) {
+  const k = `${r.month}|${r.theme}|${h}`; if (!grpRets.has(k)) grpRets.set(k, []); grpRets.get(k).push({ tk: r.tk, v: r.fwd[h] })
+}
+const grpMed = (r, h) => {
+  const xs = r.theme ? (grpRets.get(`${r.month}|${r.theme}|${h}`) ?? []).filter((x) => x.tk !== r.tk).map((x) => x.v) : []
+  return xs.length >= 6 ? median(xs) : null
+}
 const uniMed = new Map()
 for (const [h] of H) {
   const byM = new Map()
@@ -99,22 +115,32 @@ for (const [h] of H) {
 }
 const pct = (x) => (x == null ? '—' : `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%`)
 const share = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`)
+const VS = {
+  spy: (r, h) => (r.spy[h] != null ? r.fwd[h] - r.spy[h] : null),
+  group: (r, h) => { const g = grpMed(r, h); return g == null ? null : r.fwd[h] - g },
+  typical: (r, h) => r.fwd[h] - uniMed.get(`${r.month}|${h}`),
+}
+const vsLine = (rs, h, kind) => {
+  const ex = rs.map((r) => VS[kind](r, h)).filter((x) => x != null)
+  if (ex.length < 30) return `vs ${kind} n ${ex.length}`
+  return `vs ${kind} ${pct(median(ex))} (avg ${pct(ex.reduce((a, b) => a + b, 0) / ex.length)}, beat ${share(ex.filter((x) => x > 0).length / ex.length)}, n ${ex.length})`
+}
 function report(label, rows) {
   console.log(`\n${label}: ${rows.length} stock-months, ${new Set(rows.map((r) => r.tk)).size} stocks`)
   for (const [h, name] of H) {
     const rs = rows.filter((r) => r.fwd[h] != null)
     if (!rs.length) { console.log(`  ${name}: no completed cases`); continue }
-    const ex = rs.map((r) => r.fwd[h] - uniMed.get(`${r.month}|${h}`))
-    const mean = ex.reduce((a, b) => a + b, 0) / ex.length
-    console.log(`  ${name.padEnd(4)} n ${String(rs.length).padStart(5)} · median ${pct(median(rs.map((r) => r.fwd[h])))} · lower ${share(rs.filter((r) => r.fwd[h] < 0).length / rs.length)} · down 20%+ ${share(rs.filter((r) => r.fwd[h] <= -0.2).length / rs.length)} · up 50%+ ${share(rs.filter((r) => r.fwd[h] >= 0.5).length / rs.length)} · vs same-month median ${pct(median(ex))} (avg ${pct(mean)}) · beat it ${share(ex.filter((x) => x > 0).length / ex.length)}`)
+    console.log(`  ${name.padEnd(4)} n ${String(rs.length).padStart(5)} · median ${pct(median(rs.map((r) => r.fwd[h])))} · higher ${share(rs.filter((r) => r.fwd[h] > 0).length / rs.length)} · down 20%+ ${share(rs.filter((r) => r.fwd[h] <= -0.2).length / rs.length)} · up 50%+ ${share(rs.filter((r) => r.fwd[h] >= 0.5).length / rs.length)}`)
+    console.log(`       ${vsLine(rs, h, 'spy')} · ${vsLine(rs, h, 'group')} · ${vsLine(rs, h, 'typical')}`)
   }
 }
 const exOf = (r, h) => r.fwd[h] - uniMed.get(`${r.month}|${h}`)
 // One grid cell: median and average excess, share that beat the month's median, n.
-function cell(rows, h) {
+function cell(rows, h, kind = 'typical') {
   const rs = rows.filter((r) => r.fwd[h] != null)
   if (rs.length < 30) return `n ${rs.length}`.padEnd(30)
-  const ex = rs.map((r) => exOf(r, h))
+  const ex = rs.map((r) => VS[kind](r, h)).filter((x) => x != null)
+  if (ex.length < 30) return `n ${ex.length}`.padEnd(30)
   const avg = ex.reduce((a, b) => a + b, 0) / ex.length
   return `${pct(median(ex)).padStart(6)} avg ${pct(avg).padStart(6)} beat ${share(ex.filter((x) => x > 0).length / ex.length).padStart(3)} n ${rs.length}`.padEnd(30)
 }
@@ -123,13 +149,25 @@ for (const w of WINDOWS) {
   const rs = all.filter((r) => r.vs[w] != null)
   console.log(`window ${w}M: ${rs.length} stock-months, ${new Set(rs.map((r) => r.tk)).size} stocks, ${rs[0] ? [...new Set(rs.map((r) => r.month))].sort()[0] : '—'} on`)
 }
-for (const [h, name] of [[63, '3M'], [126, '6M'], [252, '12M']]) {
-  console.log(`\nGRID ${name} — excess vs the same month's median (median · avg · beat · n), rows = at least X% under its usual, columns = window:`)
+for (const kind of ['spy', 'group', 'typical']) for (const [h, name] of [[126, '6M'], [252, '12M']]) {
+  console.log(`\nGRID ${name} vs ${kind} (median · avg · beat · n), rows = at least X% under its usual, columns = window:`)
   console.log(`${'under'.padEnd(8)}${WINDOWS.map((w) => `${w}M`.padEnd(30)).join('')}`)
-  for (const d of DEPTHS) console.log(`${`${Math.round(d * 100)}%+`.padEnd(8)}${WINDOWS.map((w) => cell(all.filter((r) => r.vs[w] != null && r.vs[w] <= 1 - d), h)).join('')}`)
-  console.log(`${'at/over'.padEnd(8)}${WINDOWS.map((w) => cell(all.filter((r) => r.vs[w] != null && r.vs[w] >= 1), h)).join('')}`)
-  console.log(`BANDS ${name} (how far under, non-overlapping):`)
-  for (const [lo, hi] of BANDS) console.log(`${`${Math.round(lo * 100)}–${Math.round(hi * 100)}%`.padEnd(8)}${WINDOWS.map((w) => cell(all.filter((r) => r.vs[w] != null && r.vs[w] <= 1 - lo && r.vs[w] > 1 - hi), h)).join('')}`)
+  for (const d of DEPTHS) console.log(`${`${Math.round(d * 100)}%+`.padEnd(8)}${WINDOWS.map((w) => cell(all.filter((r) => r.vs[w] != null && r.vs[w] <= 1 - d), h, kind)).join('')}`)
+  console.log(`${'at/over'.padEnd(8)}${WINDOWS.map((w) => cell(all.filter((r) => r.vs[w] != null && r.vs[w] >= 1), h, kind)).join('')}`)
+  console.log(`BANDS ${name} vs ${kind}:`)
+  for (const [lo, hi] of BANDS) console.log(`${`${Math.round(lo * 100)}–${Math.round(hi * 100)}%`.padEnd(8)}${WINDOWS.map((w) => cell(all.filter((r) => r.vs[w] != null && r.vs[w] <= 1 - lo && r.vs[w] > 1 - hi), h, kind)).join('')}`)
+}
+// The same stock against itself: its months 25%+ under its usual vs its other
+// months, per stock (both kinds need 3+ months), then the median across stocks.
+console.log('\nSAME STOCK, cheap months vs its other months (median per stock, then across stocks):')
+for (const w of WINDOWS) for (const [h, name] of [[126, '6M'], [252, '12M']]) {
+  const diffs = []
+  for (const tk of perTicker.keys()) {
+    const rs = all.filter((r) => r.tk === tk && r.vs[w] != null && r.fwd[h] != null)
+    const cheap = rs.filter((r) => r.vs[w] <= 0.75).map((r) => r.fwd[h]), rest = rs.filter((r) => r.vs[w] > 0.75).map((r) => r.fwd[h])
+    if (cheap.length >= 3 && rest.length >= 3) diffs.push(median(cheap) - median(rest))
+  }
+  console.log(`  ${String(w).padStart(2)}M usual · ${name}: ${diffs.length} stocks · cheap minus other months ${pct(median(diffs))} · cheap months better in ${share(diffs.filter((d) => d > 0).length / (diffs.length || 1))} of stocks`)
 }
 const allFive = (d) => (r) => WINDOWS.every((w) => r.vs[w] != null && r.vs[w] <= 1 - d)
 report('25%+ under ALL five usuals', all.filter(allFive(0.25)))
@@ -140,9 +178,9 @@ report('Primary + free cash flow below 3 reports back', all.filter((r) => prim(r
 report('Primary + above a rising 200-day', all.filter((r) => prim(r) && r.uptrend))
 report('Primary + not in an uptrend', all.filter((r) => prim(r) && !r.uptrend))
 for (const [h, name] of [[126, '6M'], [252, '12M']]) {
-  console.log(`\nBy year, 25%+ under, ${name} (median excess · beat · n per window):`)
+  console.log(`\nBy year, 25%+ under its 36-month usual, ${name}, vs SPY and vs its group:`)
   for (const y of [...new Set(all.map((r) => r.month.slice(0, 4)))].sort()) {
-    const line = WINDOWS.map((w) => cell(all.filter((r) => r.month.startsWith(y) && r.vs[w] != null && r.vs[w] <= 0.75), h)).join('')
+    const line = ['spy', 'group'].map((k) => `${k} ` + cell(all.filter((r) => r.month.startsWith(y) && r.vs[36] != null && r.vs[36] <= 0.75), h, k)).join('')
     console.log(`  ${y}  ${line}`)
   }
 }
