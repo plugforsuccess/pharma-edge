@@ -80,7 +80,7 @@ function OwnRange({ own, r, close }) {
   const today = own.metric === 'cf' ? r.pfcf : r.pb
   const above = shareAbove(own, today)
   const rank = above == null ? null : above >= 0.5 ? `lower than ${Math.round(above * 100)}% of days` : `higher than ${Math.round((1 - above) * 100)}% of days`
-  const names = { ownHigh: 'High end', ownMid: 'Typical', ownLow: 'Low end' }
+  const names = { ownHigh: 'Priciest end', ownMid: 'Typical', ownLow: 'Cheapest end' }
   return (
     <>
       <div className="px-5 pt-3 pb-1 border-t border-hairline text-[11px] uppercase tracking-[0.12em] text-muted font-semibold">Against its own history · since {monthLabel(own.since)}</div>
@@ -106,7 +106,7 @@ function OwnRange({ own, r, close }) {
         ))}
       </ul>
       <p className="px-5 py-3 border-t border-hairline text-xs text-subtle">
-        9 days in 10 sat between the low and high end. Each day is priced against the annual report on file that day.
+        9 days in 10 sat between the cheapest and priciest end. Each day is priced against the annual report on file that day.
         {own.blank >= 0.05 ? ` ${Math.round(own.blank * 100)}% of days had no multiple (${own.metric === 'cf' ? 'cash flow' : 'book value'} negative or missing).` : ''}
       </p>
     </>

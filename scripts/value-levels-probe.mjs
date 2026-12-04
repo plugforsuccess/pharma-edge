@@ -39,6 +39,15 @@ for (const tk of tickers) {
   f = applySplits(f, splits ?? [])
   if (f.splitFactor) console.log(`  share count restated ×${f.splitFactor} → ${(f.shares / 1e6).toFixed(1)}M`)
   console.log(`  FCF ${usd(f.fcf)} · stock pay ${usd(f.sbc)} · FCF after pay ${usd(f.fcfAfterPay)} · net income ${usd(f.netIncome)} · equity ${usd(f.equity)} · debt ${usd(f.debt)}`)
+  // Every investing outflow tagged for the latest fiscal year (2026-12-04: Comcast
+  // reports software / intangibles apart from equipment — is it left out of capex?).
+  const gaap = facts?.facts?.['us-gaap'] ?? {}
+  const outs = Object.entries(gaap).filter(([k]) => /^Payments(To|For)/.test(k)).map(([k, v]) => {
+    const hit = (v.units?.USD ?? []).filter((x) => /^10-K/.test(x.form ?? '') && x.end === f.end && x.start && (Date.parse(x.end) - Date.parse(x.start)) / 864e5 > 330)
+      .sort((a, b) => b.filed.localeCompare(a.filed))[0]
+    return hit ? [k, hit.val] : null
+  }).filter(Boolean).sort((a, b) => b[1] - a[1]).slice(0, 12)
+  console.log(`  investing outflows tagged for ${f.end}: ${outs.map(([k, v]) => `${k} ${usd(v)}`).join(' · ') || 'none'}`)
   console.log(`  FCF by year: ${f.years.map((y) => `${y.end.slice(0, 4)} ${usd(y.fcf)}`).join(' · ')}`)
   const r = valueRatios(f, close)
   console.log(`  close ${px(close)} · 52-week low ${px(low?.price)} (${low?.t ?? '—'}) · FCF/share ${px(r.fps)} (after pay ${px(r.fpsAfterPay)}) · book/share ${px(r.bvps)} · P/FCF ${r.pfcf?.toFixed(1) ?? '—'} · P/B ${r.pb?.toFixed(2) ?? '—'}`)

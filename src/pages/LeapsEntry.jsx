@@ -27,6 +27,7 @@ import { placePins, measure as measurePins, fibLevels, autoSwing, stepPin } from
 import { leaderSeries } from '../utils/leaders'
 import ValueLevels from '../components/ValueLevels'
 import { useValueLevels, useValuePeers } from '../hooks/useValueLevels'
+import ValueLinesHelp from '../components/ValueLinesHelp'
 import { valueLevels, valueRatios, yearLow, ownRange, peerRange } from '../utils/valueLevels'
 import { fibValueMatches, fibName } from '../utils/fibValue'
 
@@ -487,6 +488,12 @@ export default function LeapsEntry() {
     ? [...valueLines, ...matches.map((m) => ({ key: m.key, label: `${fibName(m.fib)} + ${m.value.label}`, price: m.price }))]
     : null), [valueShown, valueLines, matches])
   const chartLayers = clean ? (valueShown ? ['value'] : []) : shownLayers
+  // "What these lines mean" (owner, 2026-12-04): one plain sentence per line on the chart.
+  const helpCtx = useMemo(() => {
+    const r = valueRatios(fundamentals)
+    return { fps: r.fps, bvps: r.bvps, cps: r.cps, years: ownR?.years ?? null, grp: peerR?.grp ?? null, word: fundamentals?.kind === 'financial' ? 'book' : 'cash flow' }
+  }, [fundamentals, ownR, peerR])
+  const lastClose = bars?.[bars.length - 1]?.c ?? null
   const chartPins = useMemo(() => {
     if (placed) return placed
     if (tools.ticker === ticker && tools.pins.length === 1 && cbars) { const one = placePins(cbars, [tools.pins[0], tools.pins[0]]); return one ? [one[0]] : [] }
@@ -698,6 +705,7 @@ export default function LeapsEntry() {
                 {clean && !fib.length && <div className="text-xs text-muted -mt-1">Turn on Fibonacci (or tap Auto) to draw its levels with the value lines.</div>}
                 {!clean && <ToggleGroup label="Panels" items={paneItems} isOn={(k) => panes.includes(k)} onToggle={togglePane} />}
                 {!clean && <ToggleGroup label="On price" items={[['rejections', 'Rejection levels'], ...(isIndex ? [] : [['value', 'Value levels']]), ...(SUITE ? LAYERS : [])]} isOn={(k) => (k === 'rejections' ? rejections : k === 'value' ? valueOn : layers.includes(k))} onToggle={(k) => (k === 'rejections' ? toggleRejections() : k === 'value' ? toggleValue() : toggleLayer(k))} />}
+                {valueShown && chartValue?.length > 0 && <ValueLinesHelp lines={chartValue} close={lastClose} ctx={helpCtx} />}
               </div>
               <div className="px-5 py-3 border-t border-hairline flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-muted">
                 {SUITE && !periodMode && <Key className="text-green-400" glyph="▲">Buy signal</Key>}
@@ -707,7 +715,7 @@ export default function LeapsEntry() {
                 {rejections && <Key className="text-green-400" glyph="—">Floor: rejected from above</Key>}
                 {valueOn && !isIndex && <Key className="text-amber-300" glyph="┄">Value level: cash flow, book value, 52-week low, cash per share</Key>}
                 {matches.length > 0 && <Key className="text-amber-200" glyph="━">Fib and value level within 3%</Key>}
-                {valueOn && !isIndex && (ownR || peerR) && <Key className="text-amber-200" glyph="┈">Own / Group: its multiple's past range, its group's typical</Key>}
+                {valueOn && !isIndex && (ownR || peerR) && <Key className="text-amber-200" glyph="┈">5-yr cheapest / typical / priciest, peers' typical</Key>}
                 <Key className="text-rose-300" glyph="●">Death cross</Key>
                 {SUITE && !periodMode && <Key glyph={<span className="inline-block w-3 h-2.5 rounded-sm bg-green-400/15 align-middle" />}>Buy zone</Key>}
                 {shownLayers.includes('hardening') && <Key className="text-amber-300" glyph="▲">Hardening bull</Key>}
@@ -746,7 +754,8 @@ export default function LeapsEntry() {
       )}
 
       {expanded && chart && (
-        <FullPane title={`${ticker} · ${paneTitle(expanded, chart.tf)}`} onClose={() => setExpanded(null)} footer={controlsRow}>
+        <FullPane title={`${ticker} · ${paneTitle(expanded, chart.tf)}`} onClose={() => setExpanded(null)} footer={controlsRow}
+          extra={valueShown && chartValue?.length > 0 ? <ValueLinesHelp lines={chartValue} close={lastClose} ctx={helpCtx} z="z-[80]" label="Lines" /> : null}>
           {(h) => <EntryChart bars={chart.bars} model={chart.model} suite={chart.suite} conf={periodMode || !SUITE ? null : conf} tf={chart.tf} suiteLabel={intraBars ? CANDLES.find(([k]) => k === candle)[1] : SUITE_TIMEFRAMES[suiteTf].label} panes={chartPanes} layers={chartLayers} plain={!SUITE} range={range} style={chartStyle} pins={chartPins} fib={fib} focus={expanded} fill={h} valueLevels={chartValue} clean={clean} />}
         </FullPane>
       )}
@@ -798,7 +807,7 @@ function ToggleGroup({ label, items, isOn, onToggle }) {
 // (owner, 2026-10-05: "can't pan or pinch, can't close"). The portal takes
 // it out of <main>; touch-action: none hands every touch to the chart; the
 // real scroller is locked while it is open.
-function FullPane({ title, onClose, children, footer = null }) {
+function FullPane({ title, onClose, children, footer = null, extra = null }) {
   const body = useRef(null)
   const close = useRef(onClose)
   close.current = onClose
@@ -822,6 +831,7 @@ function FullPane({ title, onClose, children, footer = null }) {
       style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)', touchAction: 'none' }}>
       <div className="flex items-center gap-2 px-4 py-2 border-b border-hairline">
         <h2 className="flex-1 min-w-0 truncate text-sm font-semibold text-violet-300">{title}</h2>
+        {extra}
         <button type="button" onClick={onClose} aria-label="Close"
           className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-subtle hover:text-fg">
           <X size={18} />

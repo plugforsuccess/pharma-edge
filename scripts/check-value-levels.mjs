@@ -98,7 +98,7 @@ const own = ownRange(f, hb)
 ok('days before the first report on file are skipped', own && own.since === '2023-02-20' && own.days < 900 && own.days > 850)
 ok('multiples follow the report on file each day', close(own.sorted[0], 12) && close(own.sorted.at(-1), 20) && own.metric === 'cf' && close(own.base, 5))
 ok('low / typical / high are the 5th / 50th / 95th percentile', close(own.low, 12) && close(own.high, 20) && own.mid > 12 && own.mid < 20 && OWN.lo === 0.05 && OWN.hi === 0.95)
-ok('levels price each multiple on today\'s figure, highest first', own.levels.map((l) => l.key).join() === 'ownHigh,ownMid,ownLow' && close(own.levels[0].price, 100) && close(own.levels[2].price, 60) && own.levels[2].label === 'Own low 12× cash flow')
+ok('levels price each multiple on today\'s figure, highest first', own.levels.map((l) => l.key).join() === 'ownHigh,ownMid,ownLow' && close(own.levels[0].price, 100) && close(own.levels[2].price, 60) && own.levels[2].label === '3-yr cheapest vs cash flow' && own.levels[2].mult === 12 && own.years === 3)
 ok('share of days above a multiple', shareAbove(own, 11) === 1 && shareAbove(own, 20) === 0 && shareAbove(own, 16) > 0.3 && shareAbove(own, 16) < 0.8 && shareAbove(null, 16) === null)
 ok('under a year of days → nothing shown', ownRange(f, hb.slice(0, 200)) === null && ownRange(f, []) === null && ownRange({ known: false }, hb) === null)
 ok('split history unchecked → no own range (an old share count could be on the wrong basis)', ownRange({ ...f, splitsChecked: false }, hb) === null && ownRange({ ...f, splitsChecked: true }, hb) !== null)
@@ -112,7 +112,7 @@ const sp = applySplits(f, [{ date: '2024-06-03', ratio: 5 }])
 ok('each past report is restated for splits after its own filing', sp.history.map((h) => h.shares).join() === '500,500,100,100' && sp.shares === 100 && !sp.splitFactor && sp !== f)
 // Banks and insurers range on book value.
 const bo = ownRange(bf, hb)
-ok('a bank ranges on price-to-book', bo && bo.metric === 'book' && close(bo.base, 40) && bo.levels[0].label.endsWith('× book') && close(bo.sorted.at(-1), 60 / 35))
+ok('a bank ranges on price-to-book', bo && bo.metric === 'book' && close(bo.base, 40) && bo.levels[0].label.endsWith('priciest vs book') && close(bo.sorted.at(-1), 60 / 35))
 
 
 // --- Against its group ---
@@ -125,11 +125,11 @@ const withSelf = [...grp, { ticker: 'SELF', kind: 'company', pfcf: 500, pb: 9 },
 const pr = peerRange(withSelf, { ticker: 'SELF', metric: 'cf', base: 5 })
 ok('group range leaves the stock itself and other kinds out', pr && pr.n === 9 && pr.none === 1 && pr.sorted.at(-1) === 24)
 ok('lower quarter / typical / upper quarter', pr.low === 12 && pr.mid === 16 && pr.high === 20 && PEER.lo === 0.25 && PEER.hi === 0.75)
-ok('group multiples priced on the stock\'s own figure', pr.levels.map((l) => l.key).join() === 'peerHigh,peerMid,peerLow' && close(pr.levels[1].price, 80) && pr.levels[1].label === 'Group typical 16× cash flow')
+ok('group multiples priced on the stock\'s own figure', pr.levels.map((l) => l.key).join() === 'peerHigh,peerMid,peerLow' && close(pr.levels[1].price, 80) && pr.levels[1].label === 'Peers’ typical vs cash flow' && pr.levels[1].mult === 16)
 ok('rank within the group', shareAbove(pr, 9) > 0.85 && shareAbove(pr, 30) === 0)
 ok('under 6 peers with a multiple → nothing shown', peerRange(withSelf.slice(0, 5), { ticker: 'SELF', metric: 'cf', base: 5 }) === null && peerRange([], { ticker: 'SELF', metric: 'cf', base: 5 }) === null && peerRange(withSelf, { ticker: 'SELF', metric: 'book', base: 40 }) === null)
 const banks = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5].map((m, i) => ({ ticker: `B${i}`, kind: 'financial', pfcf: null, pb: m }))
-ok('banks compare on price-to-book', (() => { const b = peerRange(banks, { ticker: 'B9', metric: 'book', base: 40 }); return b && b.n === 7 && b.mid === 1.1 && close(b.levels[1].price, 44) && b.levels[1].label === 'Group typical 1.1× book' })())
+ok('banks compare on price-to-book', (() => { const b = peerRange(banks, { ticker: 'B9', metric: 'book', base: 40 }); return b && b.n === 7 && b.mid === 1.1 && close(b.levels[1].price, 44) && b.levels[1].label === 'Peers’ typical vs book' && b.levels[1].mult === 1.1 })())
 
 // Cash per share (pre-revenue): burns cash, so no cash-flow lines; cash per share
 // from the latest balance sheet (a 10-Q) and the latest cover share count.
@@ -175,6 +175,10 @@ ok('no capex → fcf unknown', nc.fcf === null && nc.years.every((y) => y.fcf ==
 ok('no capex → no cash-flow or cash lines', !valueLevels(nc, { close: 50, low: 40 }).some((l) => l.key.startsWith('cf') || l.key === 'cash'))
 ok('no capex → cash-flow checks have no data', (() => { const c = byKey(valueChecks(nc)); return c.cash.ok === null && c.growth.ok === null && c.backing.ok === null && c.debt.ok === true })())
 ok('oil capex tag is read', companyFundamentals(co({ ...noCap, PaymentsToAcquireOilAndGasPropertyAndEquipment: ['USD', years([100, 100, 100, 100])] }), '2026-06-01').fcf === 500)
+ok('telecom capex tag is read (VZ)', companyFundamentals(co({ ...noCap, PaymentsToAcquireOtherProductiveAssets: ['USD', years([100, 100, 100, 100])] }), '2026-06-01').fcf === 500)
+ok('software / intangibles under half of capex are subtracted too (CMCSA)', companyFundamentals(co({ ...base, PaymentsToAcquireIntangibleAssets: ['USD', years([30, 30, 30, 30])] }), '2026-06-01').fcf === 470)
+ok('a purchase half of capex or more is a one-off (spectrum), left out', companyFundamentals(co({ ...base, PaymentsToAcquireIntangibleAssets: ['USD', years([80, 80, 80, 80])] }), '2026-06-01').fcf === 500)
+ok('intangibles alone are not capex', companyFundamentals(co({ ...noCap, PaymentsToAcquireIntangibleAssets: ['USD', years([30, 30, 30, 30])] }), '2026-06-01').fcf === null)
 
 // …and a count a thousand times over the cover count (PKG 2025: 89,213M vs 89M).
 const pkg = co({ ...base, WeightedAverageNumberOfDilutedSharesOutstanding: ['shares', [...years([100e6, 100e6, 100e6]), fy(2026, 100e9)]] })

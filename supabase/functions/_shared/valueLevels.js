@@ -66,13 +66,19 @@ const TAGS = {
   // cash flow as free cash flow (2026-12-04).
   capex: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PaymentsForCapitalImprovements',
     'PaymentsToAcquireOilAndGasPropertyAndEquipment', 'PaymentsToAcquireOilAndGasProperty', 'PaymentsToExploreAndDevelopOilAndGasProperties',
-    'PaymentsToDevelopRealEstateAssets', 'PaymentsToAcquireAndDevelopRealEstate'],
+    'PaymentsToDevelopRealEstateAssets', 'PaymentsToAcquireAndDevelopRealEstate', 'PaymentsToAcquireOtherProductiveAssets'],
+  // Software and other intangibles some companies report apart from equipment
+  // (Comcast: $2.7B in 2025 beside $11.8B of equipment; its own free-cash-flow
+  // figure subtracts both). Added to capex when under half of it — a bigger
+  // figure is a one-off purchase (wireless spectrum, licences), not upkeep.
+  capexExtra: ['PaymentsToAcquireIntangibleAssets', 'PaymentsToDevelopSoftware', 'PaymentsForSoftware'],
   debtTotal: ['LongTermDebt'],
   debtNoncurrent: ['LongTermDebtNoncurrent'],
   debtCurrent: ['LongTermDebtCurrent'],
   shares: ['WeightedAverageNumberOfDilutedSharesOutstanding'],
   shortTerm: ['ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'],
 }
+const CAPEX_EXTRA_MAX = 0.5
 const isAnnualForm = (f) => /^10-K/.test(f ?? '')
 // Every fact across the tags, each marked with its tag's priority (0 = first).
 function factsFor(facts, tags, unit) {
@@ -138,7 +144,14 @@ export function companyFundamentals(facts, asOf) {
   const capS = annualSeries(facts, TAGS.capex, 'USD', asOf)
   // No capital spending on file for the year → free cash flow unknown (null),
   // never operating cash flow passed off as free cash flow.
-  const fcfOf = (o) => { const c = near(capS, o.end); return c ? o.val - Math.abs(c.val) : null }
+  const extraS = annualSeries(facts, TAGS.capexExtra, 'USD', asOf)
+  const fcfOf = (o) => {
+    const c = near(capS, o.end)
+    if (!c) return null
+    const x = near(extraS, o.end)
+    const extra = x && Math.abs(x.val) < Math.abs(c.val) * CAPEX_EXTRA_MAX ? Math.abs(x.val) : 0
+    return o.val - Math.abs(c.val) - extra
+  }
   const last = ocfS[ocfS.length - 1]
   const end = last.end
   // Shares for this fiscal year only — an older count would misprice every level.
@@ -324,10 +337,16 @@ export function ownRange(f, bars, p = OWN) {
   const sorted = mults.sort((a, b) => a - b)
   const at = (q) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))]
   const low = at(p.lo), mid = at(0.5), high = at(p.hi)
+  // Plain chart labels (owner, 2026-12-04: "Own low 4.0× cash flow" wasn't clear):
+  // "5-yr cheapest vs cash flow" — the years the range covers; the multiple and what it
+  // means are in the "What these lines mean" pop-up (components/ValueLinesHelp.jsx).
+  const lastT = String(bars[bars.length - 1].t)
+  const years = since ? Math.max(1, Math.round((Date.parse(lastT) - Date.parse(since)) / (365.25 * 864e5))) : null
+  // "vs cash flow" / "vs book" (owner, 2026-12-04): without it the line read as the cheapest price.
   const word = metric === 'cf' ? 'cash flow' : 'book'
-  const mk = (key, name, m) => ({ key, label: `Own ${name} ${m >= 10 ? m.toFixed(0) : m.toFixed(1)}× ${word}`, price: m * base, mult: m })
-  return { metric, base, low, mid, high, days: sorted.length, since, blank: covered ? 1 - sorted.length / covered : 0, sorted,
-    levels: [mk('ownHigh', 'high', high), mk('ownMid', 'typical', mid), mk('ownLow', 'low', low)] }
+  const mk = (key, name, m) => ({ key, label: `${years ? `${years}-yr` : 'Its'} ${name} vs ${word}`, price: m * base, mult: m })
+  return { metric, base, low, mid, high, days: sorted.length, years, since, blank: covered ? 1 - sorted.length / covered : 0, sorted,
+    levels: [mk('ownHigh', 'priciest', high), mk('ownMid', 'typical', mid), mk('ownLow', 'cheapest', low)] }
 }
 // Share of those days whose multiple was above m ("lower than 78% of days").
 export function shareAbove(range, m) {
@@ -372,7 +391,7 @@ export function peerRange(rows, { ticker, metric, base }, p = PEER) {
   const at = (q) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))]
   const low = at(p.lo), mid = at(0.5), high = at(p.hi)
   const word = metric === 'cf' ? 'cash flow' : 'book'
-  const mk = (key, name, m) => ({ key, label: `Group ${name} ${m >= 10 ? m.toFixed(0) : m.toFixed(1)}× ${word}`, price: base > 0 ? m * base : null, mult: m })
+  const mk = (key, name, m) => ({ key, label: `${name} vs ${word}`, price: base > 0 ? m * base : null, mult: m })
   return { metric, n: sorted.length, none: peers.length - sorted.length, low, mid, high, sorted,
-    levels: [mk('peerHigh', 'upper quarter', high), mk('peerMid', 'typical', mid), mk('peerLow', 'lower quarter', low)] }
+    levels: [mk('peerHigh', 'Peers’ pricier quarter', high), mk('peerMid', 'Peers’ typical', mid), mk('peerLow', 'Peers’ cheaper quarter', low)] }
 }
