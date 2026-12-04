@@ -17,7 +17,7 @@ import { supabase } from '../lib/supabase'
 import { Sparkline } from '../components/ConfluenceLeaders'
 import AlsoOn from '../components/AlsoOn'
 import ListControls, { useListQuery } from '../components/ListControls'
-import { queryRows } from '../utils/listQuery'
+import { queryRows, vsUsual } from '../utils/listQuery'
 import { valueList, underLabel, aboveList, aboveLabel, checkMarks } from '../utils/valueList'
 
 const FILTER_KEY = 'cm:value-list-filter:v2' // v2: opens on Passes every check (owner, 2026-12-04)
@@ -38,7 +38,7 @@ export default function ValueList() {
   const pickSide = (k) => { setSide(k); save(SIDE_KEY, k) }
   useEffect(() => {
     let cancelled = false
-    supabase.from('value_peers').select('ticker, grp, kind, close, as_of, levels, at_levels, checks_met, checks_n, checks, since, spark, pfcf, pb, own_above, own_high, grp_above').limit(2000)
+    supabase.from('value_peers').select('ticker, grp, kind, close, as_of, levels, at_levels, checks_met, checks_n, checks, since, spark, pfcf, pb, own_above, own_high, own_mid, own_low, grp_above').limit(2000)
       .then(({ data, error }) => { if (!cancelled) setRows(error ? null : data ?? []) })
     return () => { cancelled = true }
   }, [])
@@ -52,6 +52,12 @@ export default function ValueList() {
   const [qAbove, setQAbove] = useListQuery('cm:list:above')
   const shownUnder = useMemo(() => queryRows(list, qUnder, 'under'), [list, qUnder])
   const shownAbove = useMemo(() => queryRows(above, qAbove, 'above'), [above, qAbove])
+  // All (owner, 2026-12-04: search by today's multiple and its usual one): every
+  // fresh company row, lowest price ÷ cash flow first (no multiple last).
+  const all = useMemo(() => (rows ?? []).filter((r) => Array.isArray(r.levels) && (!asOf || !r.as_of || (Date.parse(asOf) - Date.parse(r.as_of)) / 864e5 <= 10))
+    .sort((a, b) => (Number(a.pfcf) > 0 ? Number(a.pfcf) : Infinity) - (Number(b.pfcf) > 0 ? Number(b.pfcf) : Infinity) || a.ticker.localeCompare(b.ticker)), [rows, asOf])
+  const [qAll, setQAll] = useListQuery('cm:list:all')
+  const shownAll = useMemo(() => queryRows(all, qAll, 'all'), [all, qAll])
 
   return (
     <section className="mb-5">
@@ -59,10 +65,11 @@ export default function ValueList() {
       <h2 className="mt-0.5 text-[28px] leading-9 font-semibold tracking-tight">Value</h2>
       <p className="text-sm text-subtle">{side === 'under'
         ? 'Discount: priced at or under a level the company’s own numbers set — 10× or 15× free cash flow, book value, or cash per share.'
-        : 'Premium: priced far above the company’s own cash flow — at least two of the three facts below.'}</p>
+        : side === 'above' ? 'Premium: priced far above the company’s own cash flow — at least two of the three facts below.'
+        : 'All: every stock with company numbers — today’s price ÷ cash flow beside its usual one. Filter by either.'}</p>
 
-      <div className="mt-3 grid grid-cols-2 p-1 rounded-full bg-card border border-border">
-        {[['under', 'Discount', counts.checks], ['above', 'Premium', above.length]].map(([k, label, n]) => (
+      <div className="mt-3 grid grid-cols-3 p-1 rounded-full bg-card border border-border">
+        {[['under', 'Discount', counts.checks], ['above', 'Premium', above.length], ['all', 'All', all.length]].map(([k, label, n]) => (
           <button key={k} type="button" onClick={() => pickSide(k)}
             className={clsx('min-h-[36px] rounded-full text-sm', side === k ? 'bg-fg text-bg font-medium' : 'text-subtle hover:text-fg')}>
             {label}{n ? ` · ${n}` : ''}
@@ -82,6 +89,7 @@ export default function ValueList() {
       )}
 
       {side === 'under' && <ListControls specKey="under" rows={list} query={qUnder} setQuery={setQUnder} shown={shownUnder.length} />}
+      {side === 'all' && <ListControls specKey="all" rows={all} query={qAll} setQuery={setQAll} shown={shownAll.length} />}
       {side === 'above' && <ListControls specKey="above" rows={above} query={qAbove} setQuery={setQAbove} shown={shownAbove.length} />}
 
       {rows === undefined && <div className="mt-6 text-sm text-muted">Loading…</div>}
@@ -101,6 +109,18 @@ export default function ValueList() {
         <ul className="mt-4 bg-card border border-border rounded-2xl divide-y divide-hairline overflow-hidden">
           {shownAbove.map((r) => <AboveRow key={r.ticker} r={r} />)}
         </ul>
+      )}
+      {side === 'all' && all.length > 0 && shownAll.length === 0 && <div className="mt-6 text-sm text-subtle">No stock matches these filters.</div>}
+      {side === 'all' && shownAll.length > 0 && (
+        <ul className="mt-4 bg-card border border-border rounded-2xl divide-y divide-hairline overflow-hidden">
+          {shownAll.slice(0, 300).map((r) => <AllRow key={r.ticker} r={r} />)}
+        </ul>
+      )}
+      {side === 'all' && shownAll.length > 300 && <div className="mt-2 text-[11px] text-muted">Showing 300 of {shownAll.length} — search or filter to narrow it.</div>}
+      {side === 'all' && (
+        <p className="mt-4 text-[11px] text-muted">
+          Usual = the middle of its daily price ÷ free cash flow over the past 5 years, each day priced against the annual report on file that day. A stock can stay far under its usual multiple for years if the market expects less growth.
+        </p>
       )}
       {side === 'above' && (
         <p className="mt-4 text-[11px] text-muted">
@@ -182,6 +202,41 @@ function AboveRow({ r }) {
             ))}
           </div>
           {r.own_high > 0 && <div className="mt-1.5 text-[11px] text-subtle">Its own high end: {Number(r.own_high) >= 10 ? Number(r.own_high).toFixed(0) : Number(r.own_high).toFixed(1)}× cash flow</div>}
+        </div>
+        <div className="shrink-0 flex items-center gap-2 pt-1">
+          <Sparkline values={spark} className={clsx('w-16', up ? 'text-green-400' : 'text-red-400')} height={28} />
+          <ChevronRight size={14} className="text-muted" aria-hidden />
+        </div>
+      </Link>
+    </li>
+  )
+}
+
+// All: ticker, price, group, today's multiple and its usual one, checks met.
+const mult = (m) => `${m >= 10 ? m.toFixed(0) : m.toFixed(1)}×`
+function AllRow({ r }) {
+  const spark = Array.isArray(r.spark) && r.spark.length > 2 ? r.spark.map(Number) : null
+  const up = spark ? spark[spark.length - 1] >= spark[0] : true
+  const m = Number(r.pfcf), u = Number(r.own_mid), v = vsUsual(r)
+  return (
+    <li>
+      <Link to={`/charts/entry/${encodeURIComponent(r.ticker)}?from=value`} className="flex items-start gap-3 px-4 py-3 hover:bg-white/[0.02]">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-baseline gap-2">
+            <span className="text-base font-semibold text-fg">{r.ticker}</span>
+            <span className="text-sm font-mono-tab text-subtle">{price(Number(r.close))}</span>
+            {r.grp && <span className="text-[11px] text-muted truncate">{r.grp}</span>}
+          </div>
+          <AlsoOn ticker={r.ticker} screen="value" className="mt-1" />
+          <div className="mt-1.5 text-sm text-fg">
+            {m > 0 ? <><span className="font-mono-tab">{mult(m)}</span> cash flow</> : Number(r.pb) > 0 ? <><span className="font-mono-tab">{Number(r.pb).toFixed(2)}×</span> book</> : 'No cash flow multiple'}
+            {u > 0 && <span className="text-subtle"> · usually <span className="font-mono-tab">{mult(u)}</span></span>}
+          </div>
+          {v != null && <div className={clsx('mt-0.5 text-[11px]', v < 1 ? 'text-amber-300' : 'text-subtle')}>{v < 1 ? `${Math.round((1 - v) * 100)}% under its usual multiple` : `${Math.round((v - 1) * 100)}% over its usual multiple`}</div>}
+          <div className={clsx('mt-1 text-[11px]', r.checks_n && r.checks_met === r.checks_n ? 'text-green-400' : 'text-muted')}>
+            {r.checks_n ? `${r.checks_met} of ${r.checks_n} company checks met` : 'No company checks on file'}
+          </div>
+          {r.since && <SinceChip since={r.since} />}
         </div>
         <div className="shrink-0 flex items-center gap-2 pt-1">
           <Sparkline values={spark} className={clsx('w-16', up ? 'text-green-400' : 'text-red-400')} height={28} />

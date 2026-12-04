@@ -1,5 +1,5 @@
 // npm run listquery:check — src/utils/listQuery.js
-import { queryRows, activeCount, groupsIn, sparkMove, LIST_SPECS, EMPTY_QUERY } from '../src/utils/listQuery.js'
+import { queryRows, activeCount, groupsIn, sparkMove, LIST_SPECS, EMPTY_QUERY, vsUsual } from '../src/utils/listQuery.js'
 
 let pass = 0, fail = 0
 const ok = (cond, msg) => { if (cond) pass++; else { fail++; console.error('FAIL', msg) } }
@@ -31,5 +31,11 @@ ok(t(queryRows(lead, { sort: 'year' }, 'strong')) === 'Y,X' && t(queryRows(lead,
 const br = [{ ticker: 'P', catalyst: { level: 10, last: 5 }, shorts: { siPct: 0.1 }, runway: { cash: 5e7 } }, { ticker: 'Q', catalyst: { level: 10, last: 8 }, shorts: { siPct: 0.3 }, runway: { cash: 1e7 } }]
 ok(t(queryRows(br, { sort: 'since' }, 'breaking')) === 'P,Q' && t(queryRows(br, { sort: 'shorts' }, 'breaking')) === 'Q,P' && t(queryRows(br, { sort: 'cash' }, 'breaking')) === 'Q,P', 'breaking sorts')
 ok(Object.values(LIST_SPECS).every((s) => s.sorts[0].get === null), 'the default sort keeps each list’s own order')
+const mu = [{ ticker: 'INTU', pfcf: 8.9, own_mid: 35 }, { ticker: 'NOW', pfcf: 45, own_mid: 60 }, { ticker: 'KO', pfcf: 25, own_mid: 22 }, { ticker: 'NEW', pfcf: 30 }]
+ok(t(queryRows(mu, { pfcfMin: 20 }, 'all')) === 'NOW,KO,NEW', 'at least 20× today')
+ok(t(queryRows(mu, { usualMin: 30 }, 'all')) === 'INTU,NOW', 'usually 30×+ (no history = out)')
+ok(t(queryRows(mu, { usualMin: 20, underUsual: true }, 'all')) === 'INTU,NOW', 'usually 20×+ and under its usual now')
+ok(t(queryRows(mu, { sort: 'usual' }, 'all')) === 'INTU,NOW,KO,NEW' && vsUsual(mu[0]).toFixed(2) === '0.25', 'furthest below its usual first')
+ok(activeCount({ pfcfMin: 20, usualMin: 30, underUsual: true }) === 3, 'new filters count')
 console.log(`${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)
