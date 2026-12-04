@@ -69,7 +69,8 @@ await mapLimit([...priced.keys()], 2, async (tk) => {
     if (!row) { if (!f.known) skipped.unknown++; else skipped.splits++; return }
     // The value list (owner, 2026-12-04): every level and which ones the close is at or under.
     const levels = valueLevels(f, { close: p.close, low: p.low })
-    const checks = valueChecks(f).filter((c) => c.ok != null)
+    const allChecks = valueChecks(f)
+    const checks = allChecks.filter((c) => c.ok != null)
     // Far above (owner, 2026-12-04): today's multiple against its own 5 years.
     const own = ownRange(f, p.bars)
     const ownAbove = own?.metric === 'cf' && row.pfcf > 0 ? shareAbove(own, row.pfcf) : null
@@ -79,6 +80,7 @@ await mapLimit([...priced.keys()], 2, async (tk) => {
       levels: levels.map((l) => ({ key: l.key, label: l.label, price: +l.price.toFixed(4), at: l.at, gap: l.gap == null ? null : +l.gap.toFixed(4) })),
       at_levels: levels.filter((l) => l.at).map((l) => l.key),
       checks_met: checks.filter((c) => c.ok).length, checks_n: checks.length,
+      checks: allChecks.map((c) => ({ key: c.key, ok: c.ok })),
       own_above: ownAbove == null ? null : +(1 - ownAbove).toFixed(4), own_high: own?.metric === 'cf' ? +own.high.toFixed(2) : null })
   } catch (e) {
     skipped.failed++

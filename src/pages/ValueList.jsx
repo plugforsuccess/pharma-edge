@@ -16,7 +16,7 @@ import { ChevronRight } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { Sparkline } from '../components/ConfluenceLeaders'
 import AlsoOn from '../components/AlsoOn'
-import { valueList, underLabel, aboveList, aboveLabel } from '../utils/valueList'
+import { valueList, underLabel, aboveList, aboveLabel, checkMarks } from '../utils/valueList'
 
 const FILTER_KEY = 'cm:value-list-filter:v2' // v2: opens on Passes every check (owner, 2026-12-04)
 const SIDE_KEY = 'cm:value-list-side'
@@ -36,7 +36,7 @@ export default function ValueList() {
   const pickSide = (k) => { setSide(k); save(SIDE_KEY, k) }
   useEffect(() => {
     let cancelled = false
-    supabase.from('value_peers').select('ticker, grp, kind, close, as_of, levels, at_levels, checks_met, checks_n, spark, pfcf, pb, own_above, own_high, grp_above').limit(2000)
+    supabase.from('value_peers').select('ticker, grp, kind, close, as_of, levels, at_levels, checks_met, checks_n, checks, spark, pfcf, pb, own_above, own_high, grp_above').limit(2000)
       .then(({ data, error }) => { if (!cancelled) setRows(error ? null : data ?? []) })
     return () => { cancelled = true }
   }, [])
@@ -97,6 +97,9 @@ export default function ValueList() {
       )}
 
       {side === 'under' && <p className="mt-4 text-[11px] text-muted">
+        The checks: Cash flow = free cash flow positive this year and over 3 years · Growing = above 3 years ago, positive in 3 of 4 · Debt = under 1.5× equity · Backed by cash = 80¢+ of free cash flow per $1 of profit (banks: profitable, equity). – = not enough reports yet.
+      </p>}
+      {side === 'under' && <p className="mt-2 text-[11px] text-muted">
         Levels come from each company's latest annual report (cash per share from its latest quarter), checked against the last close. A stock can be cheap because the business is shrinking; the checks show free cash flow, its trend, debt and whether profit is backed by cash. The list covers the app's {scanned || '~540'} tracked stocks, not the whole market.
       </p>}
       <p className="mt-2 text-[11px] text-muted">General information, the same for every subscriber — not personalized investment advice. Not a forecast: a stock can fall through every level.</p>
@@ -114,7 +117,7 @@ function Row({ r }) {
   const shown = r.under.includes('cf10') ? r.under.filter((k) => k !== 'cf15') : r.under
   return (
     <li>
-      <Link to={`/charts/entry/${encodeURIComponent(r.ticker)}`} className="flex items-start gap-3 px-4 py-3 hover:bg-white/[0.02]">
+      <Link to={`/charts/entry/${encodeURIComponent(r.ticker)}?from=value`} className="flex items-start gap-3 px-4 py-3 hover:bg-white/[0.02]">
         <div className="flex-1 min-w-0">
           <div className="flex items-baseline gap-2">
             <span className="text-base font-semibold text-fg">{r.ticker}</span>
@@ -135,6 +138,7 @@ function Row({ r }) {
           <div className={clsx('mt-1.5 text-[11px]', r.allChecks ? 'text-green-400' : r.checks_n ? 'text-subtle' : 'text-muted')}>
             {r.checks_n ? `${r.checks_met} of ${r.checks_n} company checks met` : 'No company checks on file'}
           </div>
+          <CheckMarks checks={r.checks} />
         </div>
         <div className="shrink-0 flex items-center gap-2 pt-1">
           <Sparkline values={spark} className={clsx('w-16', up ? 'text-green-400' : 'text-red-400')} height={28} />
@@ -151,7 +155,7 @@ function AboveRow({ r }) {
   const up = spark ? spark[spark.length - 1] >= spark[0] : true
   return (
     <li>
-      <Link to={`/charts/entry/${encodeURIComponent(r.ticker)}`} className="flex items-start gap-3 px-4 py-3 hover:bg-white/[0.02]">
+      <Link to={`/charts/entry/${encodeURIComponent(r.ticker)}?from=value`} className="flex items-start gap-3 px-4 py-3 hover:bg-white/[0.02]">
         <div className="flex-1 min-w-0">
           <div className="flex items-baseline gap-2">
             <span className="text-base font-semibold text-fg">{r.ticker}</span>
@@ -172,5 +176,21 @@ function AboveRow({ r }) {
         </div>
       </Link>
     </li>
+  )
+}
+
+// Each company check by name (owner, 2026-12-04: "what are the checks"):
+// ✓ met, ✗ not met, – no data yet (a young company has too few reports).
+function CheckMarks({ checks }) {
+  const marks = checkMarks(checks)
+  if (!marks.length) return null
+  return (
+    <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px]">
+      {marks.map((m) => (
+        <span key={m.key} className={clsx('whitespace-nowrap', m.ok === true ? 'text-green-400' : m.ok === false ? 'text-rose-300/80' : 'text-muted')}>
+          {m.ok === true ? '✓' : m.ok === false ? '✗' : '–'} {m.label}
+        </span>
+      ))}
+    </div>
   )
 }
