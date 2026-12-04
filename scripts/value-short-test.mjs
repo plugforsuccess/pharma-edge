@@ -116,7 +116,7 @@ await mapLimit(tickers, 2, async (tk) => {
         if (divs) for (const [d, a] of Object.entries(divs)) if (d > t0 && d <= t1) div += a
         const gross = (entry - bars[x].c) / entry - div / entry
         const days = Math.max(1, x - e)
-        out.push({ tk, year: t0.slice(0, 4), gross, days, how, open, worst, spy: legRet(spySrc, t0, t1), fund: legRet(fund, t0, t1) })
+        out.push({ tk, t0, t1, entry, exit: bars[x].c, year: t0.slice(0, 4), gross, days, how, open, worst, spy: legRet(spySrc, t0, t1), fund: legRet(fund, t0, t1) })
         free = x + 6
       }
     }
@@ -153,6 +153,8 @@ const ct = trades.get(vkey(CENTER))
 console.log(`\nCENTER (fixed before the run): ${name(CENTER)} · borrow ${JUDGE * 100}%/yr`)
 console.log(`  ${line(stats(ct))}`)
 for (const fee of BORROW) console.log(`  borrow ${fee * 100}%: short avg ${pct(stats(ct, fee).avg)} · short+SPY avg ${pct(stats(ct, fee).hsAvg)}`)
+// Every center trade, one line each (owner, 2026-12-04: "list the 36 trades").
+for (const t of [...ct].sort((a, b) => a.t0.localeCompare(b.t0) || a.tk.localeCompare(b.tk))) console.log(`TRADE,${t.tk},${t.t0},${t.t1},${t.entry.toFixed(2)},${t.exit.toFixed(2)},${(net(t, JUDGE) * 100).toFixed(1)},${t.how},${t.days},${t.open ? 'open' : 'closed'},${t.spy == null ? '' : (t.spy * 100).toFixed(1)}`)
 console.log('  by entry year:')
 for (const y of [...new Set(ct.map((t) => t.year))].sort()) console.log(`    ${y}  ${line(stats(ct.filter((t) => t.year === y)))}`)
 
