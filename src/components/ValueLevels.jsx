@@ -42,9 +42,13 @@ function gapText(gap) {
 }
 
 // One level row's detail line.
-function levelSub(l, r, low) {
+function levelSub(l, r, low, cp = null) {
   if (l.key === 'book') return 'equity per share'
   if (l.key === 'low') return low?.t ? `set ${dayLabel(low.t)}` : null
+  if (l.key === 'cash') {
+    const used = r.burnps > 0 ? ` · ${money(r.burnps)} a share used in the latest quarter` : r.burnps != null && r.burnps <= 0 ? ' · none used in the latest quarter' : ''
+    return `${big(cp?.cash)} in the bank at ${dayLabel(cp?.end)}${used}`
+  }
   return `${money(r.fps)} of free cash flow a share`
 }
 
@@ -162,7 +166,7 @@ export default function ValueLevels({ f, close, low, own = null, peers = null })
     : !f.known ? WHY[f.why] ?? WHY['no annual report']
     : f.kind === 'financial' ? 'Banks and insurers show book value only: deposits and premiums run through their cash flow, so cash-flow levels don\'t apply.'
     : f.shares == null ? 'The latest annual report gives no share count, so per-share levels can\'t be worked out.'
-    : !(f.fcf > 0) ? 'No cash-flow levels: the company spent more cash than it made in its latest fiscal year.'
+    : !(f.fcf > 0) ? `No cash-flow levels: the company spent more cash than it made in its latest fiscal year.${r.cps > 0 ? ' Cash per share shows what is in the bank for each share instead; it shrinks as the cash is spent.' : ''}`
     : null
   return (
     <section className="bg-card border border-border rounded-2xl mb-4 overflow-hidden">
@@ -182,7 +186,7 @@ export default function ValueLevels({ f, close, low, own = null, peers = null })
       {levels.length > 0 && (
         <ul className="border-t border-hairline divide-y divide-hairline">
           {levels.map((l) => {
-            const sub = levelSub(l, r, low)
+            const sub = levelSub(l, r, low, f?.cash)
             return (
               <li key={l.key} className="px-5 py-3 flex items-center gap-3 min-h-[56px]">
                 <span className={clsx('shrink-0 h-2.5 w-2.5 rounded-full border', l.at ? 'bg-amber-400 border-amber-400' : 'border-border-hover')} aria-hidden />

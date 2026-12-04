@@ -17,6 +17,9 @@
 //   valueChecks(f)                    the health checks (data only; the card writes the words)
 //   ownRange(f, bars)                 the stock against its own past 5 years (below)
 //   peerRow(f, close) / peerRange()   the stock against its industry group (below)
+//   cashPosition(facts, asOf)         cash per share for companies that burn cash (below)
+
+import { compactFacts, quarterlyOcfAt } from './fade.js'
 
 export const VALUE = Object.freeze({
   multiples: [15, 10],      // price lines at 15× and 10× free cash flow per share
@@ -35,6 +38,16 @@ export const VALUE = Object.freeze({
 // raw extremes are a single day, and a thin-cash-flow year makes the top one
 // meaningless); at least a year of days with a multiple, else nothing is shown.
 export const OWN = Object.freeze({ lo: 0.05, hi: 0.95, minDays: 252, reports: 7 })
+
+// Cash per share (owner, 2026-12-04: "If a stock is pre revenue then what?" →
+// add it): a company that spends more cash than it makes has no cash-flow
+// level, so the card shows the cash in the bank per share instead — from the
+// latest balance sheet (10-Q or 10-K, so it moves every quarter) and the latest
+// share count on a filing's cover, beside what the latest quarter used. Shown
+// only when the latest year's free cash flow isn't positive; a profitable
+// company's cash is already inside its cash-flow levels. Cash = cash and
+// equivalents, the same figure as the risk card's cash line (fade.js).
+export const CASH = Object.freeze({ at: 0 }) // "at" cash per share when the close is at or under it
 
 const DAY = 86400e3
 // The SEC readers below mirror quality.js (same tags, same point-in-time rules)
@@ -132,12 +145,25 @@ export function companyFundamentals(facts, asOf) {
     netIncome: near(annualSeries(facts, T.netIncome, 'USD', asOf), end)?.val ?? null,
     equity: instantAt(facts, T.equity, 'USD', end, asOf),
     debt,
+    cash: cashPosition(facts, asOf),
     years: ocfS.slice(-4).map((o) => ({ end: o.end, fcf: fcfOf(o) })),
     history: ocfS.slice(-OWN.reports).map((o) => {
       const s = near(shS, o.end)
       return { end: o.end, from: firsts.get(o.end) ?? o.filed, fcf: fcfOf(o), equity: instantAt(facts, T.equity, 'USD', o.end, asOf), shares: s?.val > 0 ? s.val : null, sharesFiled: s?.filed ?? null }
     }),
   }
+}
+
+// → { cash, end, filed, burn (latest quarter's operating cash flow, negative = used),
+//     sharesOut, sharesOutFiled } from filings by asOf; null without a cash figure.
+export function cashPosition(facts, asOf) {
+  const fin = compactFacts(facts)
+  const pick = (rows) => (rows ?? []).filter((r) => r.filed <= asOf)
+    .reduce((b, r) => (!b || r.end > b.end || (r.end === b.end && r.filed > b.filed) ? r : b), null)
+  const c = pick(fin.cash)
+  if (!c || !(c.val >= 0)) return null
+  const so = pick(fin.sharesOut)
+  return { cash: c.val, end: c.end, filed: c.filed, burn: quarterlyOcfAt(fin, asOf), sharesOut: so?.val ?? null, sharesOutFiled: so?.filed ?? null }
 }
 
 // A split after the report was filed changes the share count the report shows
@@ -155,8 +181,13 @@ export function applySplits(f, splits) {
     changed = true
     return { ...h, shares: h.shares * k }
   })
+  // The cover's share count is on the basis of the day that filing reached the SEC.
+  const cp = f.cash
+  const kc = cp?.sharesOut > 0 ? factorSince(cp.sharesOutFiled ?? cp.filed) : 1
+  if (kc !== 1) changed = true
   if (!changed) return f
-  return { ...f, ...(factor !== 1 ? { shares: f.shares * factor, splitFactor: factor } : {}), ...(f.history ? { history } : {}) }
+  return { ...f, ...(factor !== 1 ? { shares: f.shares * factor, splitFactor: factor } : {}), ...(f.history ? { history } : {}),
+    ...(kc !== 1 ? { cash: { ...cp, sharesOut: cp.sharesOut * kc } } : {}) }
 }
 
 // The lowest low of the last 252 daily bars → { price, t } (null without bars).
@@ -171,12 +202,17 @@ const perShare = (x, f) => (x != null && f?.shares > 0 ? x / f.shares : null)
 // Per-share figures and the price multiples (null where they don't apply:
 // no cash-flow figures for banks and insurers, no multiple on a negative base).
 export function valueRatios(f, close = null) {
-  if (!f?.known) return { fps: null, fpsAfterPay: null, bvps: null, pfcf: null, pb: null }
+  if (!f?.known) return { fps: null, fpsAfterPay: null, bvps: null, pfcf: null, pb: null, cps: null, burnps: null }
   const company = f.kind === 'company'
   const fps = company ? perShare(f.fcf, f) : null
   const bvps = perShare(f.equity, f)
+  // Cash per share: the latest cover's share count, else the annual report's.
+  const cp = company ? f.cash : null
+  const csh = cp?.sharesOut > 0 ? cp.sharesOut : f.shares > 0 ? f.shares : null
+  const cps = cp && csh ? cp.cash / csh : null
+  const burnps = cp?.burn != null && csh ? -cp.burn / csh : null
   return {
-    fps, bvps,
+    fps, bvps, cps, burnps,
     fpsAfterPay: company ? perShare(f.fcfAfterPay, f) : null,
     pfcf: close > 0 && fps > 0 ? close / fps : null,
     pb: close > 0 && bvps > 0 ? close / bvps : null,
@@ -187,11 +223,12 @@ export function valueRatios(f, close = null) {
 // last close is at or under the level (book: within 1.2×; low: within 5%);
 // gap = how far the close sits above (+) or below (−) the level.
 export function valueLevels(f, { close = null, low = null } = {}, p = VALUE) {
-  const { fps, bvps } = valueRatios(f, close)
+  const { fps, bvps, cps } = valueRatios(f, close)
   const out = []
   if (fps > 0) for (const m of p.multiples) out.push({ key: `cf${m}`, label: `${m}× cash flow`, price: fps * m, at: close != null && close <= fps * m })
   if (bvps > 0) out.push({ key: 'book', label: 'Book value', price: bvps, at: close != null && close <= bvps * p.bookAt })
   if (low > 0) out.push({ key: 'low', label: '52-week low', price: low, at: close != null && close <= low * (1 + p.lowAt) })
+  if (f?.known && f.kind === 'company' && !(f.fcf > 0) && cps > 0) out.push({ key: 'cash', label: 'Cash per share', price: cps, at: close != null && close <= cps * (1 + CASH.at) })
   return out.map((l) => ({ ...l, gap: close > 0 ? close / l.price - 1 : null })).sort((a, b) => b.price - a.price)
 }
 
