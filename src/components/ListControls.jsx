@@ -14,6 +14,8 @@ const LEVELS = [['cf10', 'Under 10× cash flow'], ['cf15', 'Under 15× cash flow
 const CHECKS = [['cash', 'Cash flow'], ['growth', 'Growing'], ['debt', 'Debt'], ['backing', 'Backed by cash'], ['profit', 'Profitable'], ['equity', 'Equity']]
 const FACTS = [['own', 'Highest 5% of its own 5 years'], ['group', 'Top 10% of its group'], ['rich', '40× cash flow or more']]
 const PFCF_MAX = [null, 5, 8, 10, 15]
+const PFCF_MIN = [null, 20, 30, 40]
+const USUAL_MIN = [null, 20, 30, 40]
 const PB_MAX = [null, 0.8, 1, 1.5]
 const TREND = [[null, 'Any'], ['up', 'Up'], ['down', 'Down']]
 
@@ -49,7 +51,7 @@ function Section({ title, children }) {
   )
 }
 
-// specKey: 'under' | 'above' | 'strong' | 'breaking'. rows: the list before the
+// specKey: 'under' | 'all' | 'above' | 'strong' | 'breaking'. rows: the list before the
 // query (for group chips and the live count). The list renders queryRows itself.
 export default function ListControls({ specKey, rows, query, setQuery, shown, placeholder = 'Search ticker or group' }) {
   const spec = LIST_SPECS[specKey]
@@ -72,6 +74,9 @@ export default function ListControls({ specKey, rows, query, setQuery, shown, pl
   if (query.levels.length) chips.push({ key: 'levels', label: query.levels.map((k) => LEVELS.find((l) => l[0] === k)?.[1]).join(' or '), clear: { levels: [] } })
   if (query.checks.length) chips.push({ key: 'checks', label: `Passes ${query.checks.map((k) => CHECKS.find((c) => c[0] === k)?.[1]).join(' + ')}`, clear: { checks: [] } })
   if (query.facts.length) chips.push({ key: 'facts', label: query.facts.map((k) => FACTS.find((f) => f[0] === k)?.[1]).join(' + '), clear: { facts: [] } })
+  if (query.pfcfMin != null) chips.push({ key: 'pfcfMin', label: `≥ ${times(query.pfcfMin)} cash flow`, clear: { pfcfMin: null } })
+  if (query.usualMin != null) chips.push({ key: 'usualMin', label: `Usually ${times(query.usualMin)}+`, clear: { usualMin: null } })
+  if (query.underUsual) chips.push({ key: 'underUsual', label: 'Under its usual now', clear: { underUsual: false } })
   if (query.pfcfMax != null) chips.push({ key: 'pfcf', label: `≤ ${times(query.pfcfMax)} cash flow`, clear: { pfcfMax: null } })
   if (query.pbMax != null) chips.push({ key: 'pb', label: `≤ ${times(query.pbMax)} book`, clear: { pbMax: null } })
   if (query.trend) chips.push({ key: 'trend', label: query.trend === 'up' ? 'Up over 3 months' : 'Down over 3 months', clear: { trend: null } })
@@ -150,6 +155,17 @@ export default function ListControls({ specKey, rows, query, setQuery, shown, pl
         {has('facts') && (
           <Section title="Must have">
             {FACTS.map(([k, label]) => <Pill key={k} on={draft.facts.includes(k)} onClick={() => d({ facts: toggle(draft.facts, k) })}>{label}</Pill>)}
+          </Section>
+        )}
+        {has('pfcfMin') && (
+          <Section title="Price ÷ cash flow today, at least">
+            {PFCF_MIN.map((m) => <Pill key={String(m)} on={draft.pfcfMin === m} onClick={() => d({ pfcfMin: m })}>{m == null ? 'Any' : times(m)}</Pill>)}
+          </Section>
+        )}
+        {has('usualMin') && (
+          <Section title="Its usual multiple (5-yr typical), at least">
+            {USUAL_MIN.map((m) => <Pill key={String(m)} on={draft.usualMin === m} onClick={() => d({ usualMin: m })}>{m == null ? 'Any' : times(m)}</Pill>)}
+            {has('underUsual') && <Pill on={draft.underUsual} onClick={() => d({ underUsual: !draft.underUsual })}>And under it today</Pill>}
           </Section>
         )}
         {has('pfcfMax') && (

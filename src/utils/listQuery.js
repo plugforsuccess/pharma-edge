@@ -1,11 +1,17 @@
 // Sort and filter for the screens (owner, 2026-12-04: "a robust sophisticated
 // first class sort and filter functionality for these lists"). One pure query
 // engine; each list (Strong, Value · Discount, Value · Premium, Breaking)
-// describes its own sorts and filters in LIST_SPECS. Facts only: every sort
+// (plus Value · All) describes its own sorts and filters in LIST_SPECS. Facts only: every sort
 // and filter is a number already on the row, never a score.
 // Pure: npm run listquery:check.
 
 const num = (x) => (x == null || x === '' || !Number.isFinite(Number(x)) ? null : Number(x))
+// Today's price ÷ cash flow over its own 5-year typical (own_mid): 0.25 = a
+// quarter of its usual multiple. Null without both.
+export function vsUsual(r) {
+  const m = num(r?.pfcf), u = num(r?.own_mid)
+  return m > 0 && u > 0 ? m / u : null
+}
 // 3-month move from a row's sparkline (63 closes).
 export function sparkMove(spark) {
   const s = Array.isArray(spark) ? spark.map(Number).filter((v) => v > 0) : []
@@ -31,11 +37,29 @@ export const LIST_SPECS = Object.freeze({
       { key: 'pfcf', label: 'Lowest price ÷ cash flow', get: (r) => (num(r.pfcf) > 0 ? num(r.pfcf) : null), dir: 1 },
       { key: 'pb', label: 'Lowest price ÷ book', get: (r) => (num(r.pb) > 0 ? num(r.pb) : null), dir: 1 },
       { key: 'history', label: 'Cheapest vs its own 5 years', get: (r) => num(r.own_above), dir: 1 },
+      { key: 'usual', label: 'Furthest below its usual multiple', get: vsUsual, dir: 1 },
       { key: 'drop', label: 'Biggest 3-month drop', get: (r) => sparkMove(r.spark), dir: 1 },
       { key: 'gain', label: 'Biggest 3-month gain', get: (r) => sparkMove(r.spark), dir: -1 },
       { key: 'ticker', label: 'Ticker A–Z', get: (r) => r.ticker, dir: 1 },
     ],
-    filters: ['q', 'groups', 'levels', 'checks', 'pfcfMax', 'pbMax', 'trend', 'price', 'hideChanged'],
+    filters: ['q', 'groups', 'levels', 'checks', 'pfcfMin', 'pfcfMax', 'usualMin', 'underUsual', 'pbMax', 'trend', 'price', 'hideChanged'],
+  },
+  // Every company with value data (owner, 2026-12-04: "can I search for companies
+  // that are +20x or more?" → "Both": today's multiple and its usual one).
+  // Rows arrive lowest price ÷ cash flow first.
+  all: {
+    sorts: [
+      { key: 'low', label: 'Lowest price ÷ cash flow', get: null },
+      { key: 'pfcf', label: 'Highest price ÷ cash flow', get: (r) => (num(r.pfcf) > 0 ? num(r.pfcf) : null), dir: -1 },
+      { key: 'usual', label: 'Furthest below its usual multiple', get: vsUsual, dir: 1 },
+      { key: 'usualHigh', label: 'Highest usual multiple', get: (r) => num(r.own_mid), dir: -1 },
+      { key: 'history', label: 'Cheapest vs its own 5 years', get: (r) => num(r.own_above), dir: 1 },
+      { key: 'pb', label: 'Lowest price ÷ book', get: (r) => (num(r.pb) > 0 ? num(r.pb) : null), dir: 1 },
+      { key: 'drop', label: 'Biggest 3-month drop', get: (r) => sparkMove(r.spark), dir: 1 },
+      { key: 'gain', label: 'Biggest 3-month gain', get: (r) => sparkMove(r.spark), dir: -1 },
+      { key: 'ticker', label: 'Ticker A–Z', get: (r) => r.ticker, dir: 1 },
+    ],
+    filters: ['q', 'groups', 'pfcfMin', 'pfcfMax', 'usualMin', 'underUsual', 'pbMax', 'checks', 'trend', 'price', 'hideChanged'],
   },
   above: {
     sorts: [
@@ -43,11 +67,12 @@ export const LIST_SPECS = Object.freeze({
       { key: 'pfcf', label: 'Highest price ÷ cash flow', get: (r) => num(r.pfcf), dir: -1 },
       { key: 'history', label: 'Priciest vs its own 5 years', get: (r) => num(r.own_above), dir: -1 },
       { key: 'group', label: 'Priciest vs its group', get: (r) => num(r.grp_above), dir: -1 },
+      { key: 'usualHigh', label: 'Highest usual multiple', get: (r) => num(r.own_mid), dir: -1 },
       { key: 'gain', label: 'Biggest 3-month gain', get: (r) => sparkMove(r.spark), dir: -1 },
       { key: 'drop', label: 'Biggest 3-month drop', get: (r) => sparkMove(r.spark), dir: 1 },
       { key: 'ticker', label: 'Ticker A–Z', get: (r) => r.ticker, dir: 1 },
     ],
-    filters: ['q', 'groups', 'facts', 'trend', 'price', 'hideChanged'],
+    filters: ['q', 'groups', 'facts', 'pfcfMin', 'usualMin', 'trend', 'price', 'hideChanged'],
   },
   strong: {
     sorts: [
@@ -74,7 +99,7 @@ export const LIST_SPECS = Object.freeze({
   },
 })
 
-export const EMPTY_QUERY = Object.freeze({ sort: null, q: '', groups: [], levels: [], checks: [], facts: [], pfcfMax: null, pbMax: null, trend: null, priceMin: null, priceMax: null, hideChanged: false })
+export const EMPTY_QUERY = Object.freeze({ sort: null, q: '', groups: [], levels: [], checks: [], facts: [], pfcfMin: null, pfcfMax: null, usualMin: null, underUsual: false, pbMax: null, trend: null, priceMin: null, priceMax: null, hideChanged: false })
 
 // A row's group (theme) and price, whichever page shaped it.
 export const groupOf = (r) => r.grp ?? r.leader_traits?.theme?.name ?? null
@@ -95,6 +120,9 @@ export function queryRows(rows, query, specKey) {
       if (!qy.checks.every((k) => ok.get(k) === true)) return false
     }
     if (qy.facts.length && !qy.facts.every((k) => (r.facts ?? []).includes(k))) return false
+    if (num(qy.pfcfMin) != null && !(num(r.pfcf) >= num(qy.pfcfMin))) return false
+    if (num(qy.usualMin) != null && !(num(r.own_mid) >= num(qy.usualMin))) return false
+    if (qy.underUsual && !(vsUsual(r) < 1)) return false
     if (num(qy.pfcfMax) != null && !(num(r.pfcf) > 0 && num(r.pfcf) <= num(qy.pfcfMax))) return false
     if (num(qy.pbMax) != null && !(num(r.pb) > 0 && num(r.pb) <= num(qy.pbMax))) return false
     if (qy.trend) {
@@ -117,6 +145,7 @@ export function queryRows(rows, query, specKey) {
 export function activeCount(query) {
   const q = { ...EMPTY_QUERY, ...(query ?? {}) }
   return (q.groups.length ? 1 : 0) + (q.levels.length ? 1 : 0) + (q.checks.length ? 1 : 0) + (q.facts.length ? 1 : 0)
+    + (num(q.pfcfMin) != null ? 1 : 0) + (num(q.usualMin) != null ? 1 : 0) + (q.underUsual ? 1 : 0)
     + (num(q.pfcfMax) != null ? 1 : 0) + (num(q.pbMax) != null ? 1 : 0) + (q.trend ? 1 : 0)
     + (num(q.priceMin) != null || num(q.priceMax) != null ? 1 : 0) + (q.hideChanged ? 1 : 0)
 }
