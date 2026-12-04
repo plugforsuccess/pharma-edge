@@ -45,8 +45,12 @@ export const OWN = Object.freeze({ lo: 0.05, hi: 0.95, minDays: 252, reports: 7 
 // share count on a filing's cover, beside what the latest quarter used. Shown
 // only when the latest year's free cash flow isn't positive; a profitable
 // company's cash is already inside its cash-flow levels. Cash = cash and
-// equivalents, the same figure as the risk card's cash line (fade.js).
-export const CASH = Object.freeze({ at: 0 }) // "at" cash per share when the close is at or under it
+// equivalents (the risk card's cash line, fade.js) plus short-term
+// investments on the same balance sheet.
+export const CASH = Object.freeze({
+  at: 0,           // "at" cash per share when the close is at or under it
+  staleDays: 200,  // a cover share count filed this long before the balance sheet isn't used
+})
 
 const DAY = 86400e3
 // The SEC readers below mirror quality.js (same tags, same point-in-time rules)
@@ -60,6 +64,7 @@ const TAGS = {
   debtNoncurrent: ['LongTermDebtNoncurrent'],
   debtCurrent: ['LongTermDebtCurrent'],
   shares: ['WeightedAverageNumberOfDilutedSharesOutstanding'],
+  shortTerm: ['ShortTermInvestments', 'MarketableSecuritiesCurrent', 'AvailableForSaleSecuritiesDebtSecuritiesCurrent'],
 }
 const isAnnualForm = (f) => /^10-K/.test(f ?? '')
 // Every fact across the tags, each marked with its tag's priority (0 = first).
@@ -161,8 +166,16 @@ export function cashPosition(facts, asOf) {
     .reduce((b, r) => (!b || r.end > b.end || (r.end === b.end && r.filed > b.filed) ? r : b), null)
   const c = pick(fin.cash)
   if (!c || !(c.val >= 0)) return null
-  const so = pick(fin.sharesOut)
-  return { cash: c.val, end: c.end, filed: c.filed, burn: quarterlyOcfAt(fin, asOf), sharesOut: so?.val ?? null, sharesOutFiled: so?.filed ?? null }
+  // Short-term investments on the same balance sheet count too (many cash
+  // burners hold most of their money in Treasuries, not "cash").
+  const sti = instantAt(facts, TAGS.shortTerm, 'USD', c.end, asOf)
+  const stiEnd = sti == null ? null : factsFor(facts, TAGS.shortTerm, 'USD').some((f) => !f.start && f.end === c.end && f.filed <= asOf)
+  const invest = stiEnd && sti > 0 ? sti : 0
+  // A cover share count from long before this balance sheet is stale (a
+  // company can stop tagging it); fall back to the annual report's count.
+  let so = pick(fin.sharesOut)
+  if (so && Date.parse(c.filed) - Date.parse(so.filed) > CASH.staleDays * DAY) so = null
+  return { cash: c.val + invest, cashOnly: c.val, investments: invest || null, end: c.end, filed: c.filed, burn: quarterlyOcfAt(fin, asOf), sharesOut: so?.val ?? null, sharesOutFiled: so?.filed ?? null }
 }
 
 // A split after the report was filed changes the share count the report shows

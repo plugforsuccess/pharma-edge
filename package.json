@@ -57,7 +57,8 @@
     "exitpolicies:check": "node scripts/check-exit-policies.mjs",
     "delisted:check": "node scripts/check-delisted.mjs",
     "valuelevels:check": "node scripts/check-value-levels.mjs && node scripts/sync-edge-indicators.mjs --check",
-    "fibvalue:check": "node scripts/check-fib-value.mjs"
+    "fibvalue:check": "node scripts/check-fib-value.mjs",
+    "valuelist:check": "node scripts/check-value-list.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",

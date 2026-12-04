@@ -47,7 +47,7 @@ function levelSub(l, r, low, cp = null) {
   if (l.key === 'low') return low?.t ? `set ${dayLabel(low.t)}` : null
   if (l.key === 'cash') {
     const used = r.burnps > 0 ? ` · ${money(r.burnps)} a share used in the latest quarter` : r.burnps != null && r.burnps <= 0 ? ' · none used in the latest quarter' : ''
-    return `${big(cp?.cash)} in the bank at ${dayLabel(cp?.end)}${used}`
+    return `${big(cp?.cash)} in ${cp?.investments ? 'cash and short-term investments' : 'cash'} at ${dayLabel(cp?.end)}${used}`
   }
   return `${money(r.fps)} of free cash flow a share`
 }
