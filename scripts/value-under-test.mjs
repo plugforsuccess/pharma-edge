@@ -169,6 +169,27 @@ for (const w of WINDOWS) for (const [h, name] of [[126, '6M'], [252, '12M']]) {
   }
   console.log(`  ${String(w).padStart(2)}M usual · ${name}: ${diffs.length} stocks · cheap minus other months ${pct(median(diffs))} · cheap months better in ${share(diffs.filter((d) => d > 0).length / (diffs.length || 1))} of stocks`)
 }
+// Market-adjusted (owner, 2026-12-04: "Run it"): the same per-stock comparison
+// on each month's return minus SPY's (and minus its group's), and a version that
+// only compares months in the same calendar year, so a stock's cheap months
+// can't simply be the market's low months.
+const sameStock = (w, h, adj, sameYear) => {
+  const diffs = []
+  for (const tk of perTicker.keys()) {
+    const rs = all.filter((r) => r.tk === tk && r.vs[w] != null && r.fwd[h] != null).map((r) => ({ ...r, x: adj(r, h) })).filter((r) => r.x != null)
+    const years = sameYear ? [...new Set(rs.map((r) => r.month.slice(0, 4)))] : [null]
+    for (const y of years) {
+      const ys = y ? rs.filter((r) => r.month.startsWith(y)) : rs
+      const cheap = ys.filter((r) => r.vs[w] <= 0.75).map((r) => r.x), rest = ys.filter((r) => r.vs[w] > 0.75).map((r) => r.x)
+      if (cheap.length >= 3 && rest.length >= 3) diffs.push(median(cheap) - median(rest))
+    }
+  }
+  return `${String(diffs.length).padStart(4)} ${sameYear ? 'stock-years' : 'stocks'} · cheap minus other ${pct(median(diffs))} · cheap better in ${share(diffs.filter((d) => d > 0).length / (diffs.length || 1))}`
+}
+for (const [label, adj, sy] of [['minus SPY', VS.spy, false], ['minus its group', VS.group, false], ['minus SPY, same calendar year only', VS.spy, true]]) {
+  console.log(`\nSAME STOCK, ${label}:`)
+  for (const w of WINDOWS) for (const [h, name] of [[126, '6M'], [252, '12M']]) console.log(`  ${String(w).padStart(2)}M usual · ${name}: ${sameStock(w, h, adj, sy)}`)
+}
 const allFive = (d) => (r) => WINDOWS.every((w) => r.vs[w] != null && r.vs[w] <= 1 - d)
 report('25%+ under ALL five usuals', all.filter(allFive(0.25)))
 const prim = (r) => r.vs[PRIMARY.w] != null && r.vs[PRIMARY.w] <= 1 - PRIMARY.depth
