@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import clsx from 'clsx'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../context/AuthContext'
@@ -15,6 +15,10 @@ import ConfluenceLeaders from '../components/ConfluenceLeaders'
 import MarketCard from '../components/MarketCard'
 import { useTracking } from '../hooks/useTracking'
 import MomentumList from '../components/MomentumList'
+import ValueList from './ValueList'
+import TapeScan from './TapeScan'
+import { useScreens } from '../hooks/useScreens'
+import { SCREENS, overlapCount } from '../utils/screens'
 import { FEATURES } from '../lib/features'
 import { placePins, measure, fibLevels, autoSwing, stepPin } from '../utils/chartTools'
 
@@ -99,6 +103,10 @@ function Portalled({ when, children }) {
 }
 
 const CHART_TABS = [['momentum', 'Momentum'], ['pullbacks', 'Pullbacks'], ['charts', 'Ideas & holdings']]
+// The screens hub (owner, 2026-12-04): Strong · Value · Breaking, one list at
+// a time, remembered on the device; ?screen= links straight to one.
+const SCREEN_KEY = 'cm:screens-tab'
+const isScreen = (k) => SCREENS.some((x) => x.key === k)
 
 export default function Charts() {
   const navigate = useNavigate()
@@ -113,6 +121,28 @@ export default function Charts() {
   // for eternity"): Momentum · Pullbacks · Ideas & holdings, remembered here.
   const [tab, setTabState] = useState(() => { try { const t = localStorage.getItem('cm:charts-tab'); return CHART_TABS.some(([k]) => k === t) ? t : 'momentum' } catch { return 'momentum' } })
   const setTab = (t) => { setTabState(t); try { localStorage.setItem('cm:charts-tab', t) } catch { /* storage off */ } }
+  const [params, setParams] = useSearchParams()
+  const [screenPick, setScreenPick] = useState(() => { try { const t = localStorage.getItem(SCREEN_KEY); return isScreen(t) ? t : 'strong' } catch { return 'strong' } })
+  // The market card's links (?leaders=all, ?group=Oil) are Strong views.
+  const screen = isScreen(params.get('screen')) ? params.get('screen')
+    : params.has('leaders') || params.has('group') ? 'strong' : screenPick
+  const setScreen = (k) => {
+    setScreenPick(k)
+    try { localStorage.setItem(SCREEN_KEY, k) } catch { /* storage off */ }
+    const next = new URLSearchParams(params)
+    next.delete('screen'); next.delete('leaders'); next.delete('group')
+    setParams(next, { replace: true })
+    window.scrollTo?.({ top: 0 })
+  }
+  // Arriving on a Strong link keeps Strong after its filter is cleared.
+  const forced = isScreen(params.get('screen')) ? params.get('screen') : params.has('leaders') || params.has('group') ? 'strong' : null
+  useEffect(() => {
+    if (!forced) return
+    setScreenPick(forced)
+    try { localStorage.setItem(SCREEN_KEY, forced) } catch { /* storage off */ }
+  }, [forced])
+  const members = useScreens()
+  const overlaps = overlapCount(members)
   const [range, setRange] = useState('6mo')
   const [bars, setBars] = useState({})
   const [hover, setHover] = useState(null)
@@ -353,7 +383,25 @@ export default function Charts() {
         </button>
       </header>
 
-      {!FEATURES.chartsExtras && <><MarketCard /><ConfluenceLeaders mine={myTickers} leadersOnly /></>}
+      {!FEATURES.chartsExtras && <>
+        <MarketCard />
+        {/* Three lenses on the same stocks, one at a time (owner, 2026-12-04). */}
+        <div className="sticky top-[env(safe-area-inset-top)] z-20 -mx-4 px-4 pt-1 pb-3 mb-2 bg-bg">
+          <div className="flex gap-0.5 p-0.5 rounded-xl bg-card border border-border" role="tablist" aria-label="Screens">
+            {SCREENS.map(({ key, label }) => (
+              <button key={key} type="button" role="tab" aria-selected={screen === key} onClick={() => setScreen(key)}
+                className={clsx('flex-1 min-w-0 min-h-[40px] px-1 rounded-lg text-[13px] font-semibold transition truncate',
+                  screen === key ? 'bg-bg-elev text-fg shadow-sm' : 'text-muted hover:text-subtle')}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {overlaps > 0 && <div className="mt-1.5 px-1 text-[11px] text-muted">{overlaps} stock{overlaps === 1 ? ' is' : 's are'} on two lists today — look for the “Also” chips.</div>}
+        </div>
+        {screen === 'strong' && <ConfluenceLeaders mine={myTickers} leadersOnly />}
+        {screen === 'value' && <ValueList />}
+        {screen === 'breaking' && <TapeScan />}
+      </>}
 
       {/* One list at a time: tabs pinned under the header. */}
       {FEATURES.chartsExtras && <div className="sticky top-[env(safe-area-inset-top)] z-20 -mx-4 px-4 pt-1 pb-3 mb-1 bg-bg">

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import AlsoOn from './AlsoOn'
 import clsx from 'clsx'
 import { ChevronDown, ChevronRight, ExternalLink, Minus, Plus, Star, X } from 'lucide-react'
 import { supabase } from '../lib/supabase'
@@ -716,13 +717,14 @@ function LeadersView({ list, scope, setScope, strict, setStrict, play, playKey, 
     <section id="leaders" className="mb-5 scroll-mt-16">
       <div className="mb-4">
         <div className="text-[11px] text-muted">{asOf ? `As of ${day(asOf)} close` : 'Ranked after each close'}</div>
-        <h2 className="mt-0.5 text-[28px] leading-9 font-semibold tracking-tight">Leaders</h2>
+        {/* The Strong screen of the hub (owner, 2026-12-04); a stock on it is a "Leader". */}
+        <h2 className="mt-0.5 text-[28px] leading-9 font-semibold tracking-tight">Strong</h2>
         <p className="text-sm text-subtle">
           {/* Plain words for beginners (owner, 2026-10-19: "12 stocks meet the
               Leaders rule" wasn't good copy) — the count lives on the chips. */}
           {group ? `${group} stocks in strong uptrends`
             : scope === 'mine' ? 'Stocks you’ve starred'
-            : 'Stocks in the strongest uptrends right now'}
+            : 'Leaders: stocks in the strongest uptrends right now'}
         </p>
       </div>
 
@@ -784,14 +786,6 @@ function LeadersView({ list, scope, setScope, strict, setStrict, play, playKey, 
       <p className="mt-4 px-1 text-sm text-subtle">Over the past 5 years, leaders have done better as a group than one at a time.</p>
       <Link to="/charts/leader-record" className="mt-1 min-h-[44px] px-1 flex items-center gap-2 text-sm text-subtle hover:text-fg">
         <span className="flex-1">Leader record: how each stock has moved since joining</span>
-        <ChevronRight size={14} aria-hidden />
-      </Link>
-      <Link to="/charts/value" className="min-h-[44px] px-1 flex items-center gap-2 text-sm text-subtle hover:text-fg">
-        <span className="flex-1">Under value levels: stocks at or under the prices their own numbers set</span>
-        <ChevronRight size={14} aria-hidden />
-      </Link>
-      <Link to="/charts/tape" className="min-h-[44px] px-1 flex items-center gap-2 text-sm text-subtle hover:text-fg">
-        <span className="flex-1">Stopped believing: pre-revenue stocks whose last jump didn't hold</span>
         <ChevronRight size={14} aria-hidden />
       </Link>
       {/* The option-trade research is the Advanced view (owner, 2026-10-19). */}
@@ -861,6 +855,7 @@ function LeaderRow({ r, bet, play, setPlay, open, onToggle, starred, onStar, sam
           <span className={clsx('flex items-center gap-1.5', open && 'justify-center')}>
             <span className={clsx('font-semibold text-fg', open ? 'text-[28px] leading-9 font-bold tracking-tight' : 'text-[15px]')}>{r.ticker}</span>
             {!open && bet && <span className={clsx('shrink-0 whitespace-nowrap px-1.5 py-px rounded-full text-[11px] font-semibold', bet.tone.chip)}>{bet.name}</span>}
+            {!open && <AlsoOn ticker={r.ticker} screen="strong" className="min-w-0 overflow-hidden" />}
           </span>
           {open
             ? companyName(r.ticker) && <span className="mt-0.5 block truncate text-sm font-semibold text-amber-300">{companyName(r.ticker)}</span>

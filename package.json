@@ -58,7 +58,8 @@
     "delisted:check": "node scripts/check-delisted.mjs",
     "valuelevels:check": "node scripts/check-value-levels.mjs && node scripts/sync-edge-indicators.mjs --check",
     "fibvalue:check": "node scripts/check-fib-value.mjs",
-    "valuelist:check": "node scripts/check-value-list.mjs"
+    "valuelist:check": "node scripts/check-value-list.mjs",
+    "screens:check": "node scripts/check-screens.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
