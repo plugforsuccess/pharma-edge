@@ -112,7 +112,7 @@ const sp = applySplits(f, [{ date: '2024-06-03', ratio: 5 }])
 ok('each past report is restated for splits after its own filing', sp.history.map((h) => h.shares).join() === '500,500,100,100' && sp.shares === 100 && !sp.splitFactor && sp !== f)
 // Banks and insurers range on book value.
 const bo = ownRange(bf, hb)
-ok('a bank ranges on price-to-book', bo && bo.metric === 'book' && close(bo.base, 40) && bo.levels[0].label.endsWith('× book') && close(bo.sorted.at(-1), 60 / 35))
+ok('a bank ranges on price-to-book', bo && bo.metric === 'book' && close(bo.base, 40) && bo.levels[0].label.endsWith('priciest') && close(bo.sorted.at(-1), 60 / 35))
 
 
 // --- Against its group ---
