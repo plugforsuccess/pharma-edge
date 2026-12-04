@@ -607,3 +607,25 @@ year. Consequence: the Far above list stays facts only, with no reversal, sell
 or short wording; its footer already says expensive stocks can keep rising.
 Nothing is built on it. Same family as the 2026-10 results: sell signals, puts
 and the Fade Screen did not hold up either.
+
+
+## 2026-12-04 — Value · under its usual multiple (rules fixed before the run)
+
+Question (owner: "How can I use this to profit?"): do stocks trading far under
+their own usual price ÷ free cash flow do better than the typical stock?
+`scripts/value-under-test.mjs`. Month ends over 10 years of prices, tracked
+companies with positive free cash flow in the report on file that day (up to 7
+annual reports per company). **Five usuals** (owner): the median of the stock's
+prior daily multiples over 12, 24, 36, 48 and 60 months, each only with 80% of
+its days covered. **Depth grid** (owner: "from what point below the usual?"):
+10, 20, 25, 30, 35, 40, 50, 60%+ under, plus non-overlapping bands, plus
+"25%+ under all five". Outcome: forward stock return at 3 / 6 / 12 months minus
+the same month's median of every company month end.
+**Reading rule:** no single best cell is picked. It counts as an edge only if
+(1) the 6M and 12M excess rises broadly with depth (the bands, not one cut),
+(2) the pattern holds in at least four of the five windows, and (3) the excess
+is positive in most complete years. The primary stays 25% / 36 months, fixed
+before the run, for the splits (free cash flow growing, above a rising 200-day).
+Weaknesses: survivors only (flatters it); the 48 / 60-month windows start
+late (7 reports of history) so they have few test months; overlapping months of
+one stock are not independent. Results appended below when in.
