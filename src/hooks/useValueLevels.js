@@ -5,13 +5,14 @@ import { supabase } from '../lib/supabase'
 // from the `value-levels` edge function (SEC annual report, share count
 // restated for later splits). Annual reports change once a year, so the
 // answer is kept on the device for 12 hours per ticker
-// (`cm:value-levels:TICKER`).
+// (`cm:value-levels:v2:TICKER`).
 //   undefined  loading
 //   null       couldn't load (shown as "not available right now")
 //   { known: false, why }   fund / not an SEC filer / no annual report
 //   { known: true, ... }    src/utils/valueLevels.js → companyFundamentals
 const TTL_MS = 12 * 3600e3
-const keyOf = (ticker) => `cm:value-levels:${ticker}`
+// v2 (2026-12-04): cash per share, the share-count and capex fixes — older answers on the device are ignored.
+const keyOf = (ticker) => `cm:value-levels:v2:${ticker}`
 
 function readSaved(ticker) {
   try {
