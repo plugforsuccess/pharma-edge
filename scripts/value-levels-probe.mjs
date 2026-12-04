@@ -47,6 +47,12 @@ for (const tk of tickers) {
       .sort((a, b) => b.filed.localeCompare(a.filed))[0]
     return hit ? [k, hit.val] : null
   }).filter(Boolean).sort((a, b) => b[1] - a[1]).slice(0, 12)
+  // Every debt / borrowing balance tagged at the fiscal year end (2026-12-04: CMCSA read $0 debt).
+  const debts = Object.entries(gaap).filter(([k]) => /Debt|Borrowing|NotesPayable|CommercialPaper/.test(k)).map(([k, v]) => {
+    const hit = (v.units?.USD ?? []).filter((x) => /^10-K/.test(x.form ?? '') && x.end === f.end && !x.start).sort((a, b) => b.filed.localeCompare(a.filed))[0]
+    return hit ? [k, hit.val] : null
+  }).filter(Boolean).sort((a, b) => b[1] - a[1]).slice(0, 14)
+  console.log(`  debt balances tagged at ${f.end}: ${debts.map(([k, v]) => `${k} ${usd(v)}`).join(' · ') || 'none'}`)
   console.log(`  investing outflows tagged for ${f.end}: ${outs.map(([k, v]) => `${k} ${usd(v)}`).join(' · ') || 'none'}`)
   console.log(`  FCF by year: ${f.years.map((y) => `${y.end.slice(0, 4)} ${usd(y.fcf)}`).join(' · ')}`)
   const r = valueRatios(f, close)
