@@ -324,10 +324,14 @@ export function ownRange(f, bars, p = OWN) {
   const sorted = mults.sort((a, b) => a - b)
   const at = (q) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))]
   const low = at(p.lo), mid = at(0.5), high = at(p.hi)
-  const word = metric === 'cf' ? 'cash flow' : 'book'
-  const mk = (key, name, m) => ({ key, label: `Own ${name} ${m >= 10 ? m.toFixed(0) : m.toFixed(1)}× ${word}`, price: m * base, mult: m })
-  return { metric, base, low, mid, high, days: sorted.length, since, blank: covered ? 1 - sorted.length / covered : 0, sorted,
-    levels: [mk('ownHigh', 'high', high), mk('ownMid', 'typical', mid), mk('ownLow', 'low', low)] }
+  // Plain chart labels (owner, 2026-12-04: "Own low 4.0× cash flow" wasn't clear):
+  // "5-yr cheapest" — how many years the range covers; the multiple and what it
+  // means are in the "What these lines mean" pop-up (components/ValueLinesHelp.jsx).
+  const lastT = String(bars[bars.length - 1].t)
+  const years = since ? Math.max(1, Math.round((Date.parse(lastT) - Date.parse(since)) / (365.25 * 864e5))) : null
+  const mk = (key, name, m) => ({ key, label: `${years ? `${years}-yr` : 'Its'} ${name}`, price: m * base, mult: m })
+  return { metric, base, low, mid, high, days: sorted.length, years, since, blank: covered ? 1 - sorted.length / covered : 0, sorted,
+    levels: [mk('ownHigh', 'priciest', high), mk('ownMid', 'typical', mid), mk('ownLow', 'cheapest', low)] }
 }
 // Share of those days whose multiple was above m ("lower than 78% of days").
 export function shareAbove(range, m) {
@@ -371,8 +375,7 @@ export function peerRange(rows, { ticker, metric, base }, p = PEER) {
   if (sorted.length < p.min) return null
   const at = (q) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(q * (sorted.length - 1))))]
   const low = at(p.lo), mid = at(0.5), high = at(p.hi)
-  const word = metric === 'cf' ? 'cash flow' : 'book'
-  const mk = (key, name, m) => ({ key, label: `Group ${name} ${m >= 10 ? m.toFixed(0) : m.toFixed(1)}× ${word}`, price: base > 0 ? m * base : null, mult: m })
+  const mk = (key, name, m) => ({ key, label: name, price: base > 0 ? m * base : null, mult: m })
   return { metric, n: sorted.length, none: peers.length - sorted.length, low, mid, high, sorted,
-    levels: [mk('peerHigh', 'upper quarter', high), mk('peerMid', 'typical', mid), mk('peerLow', 'lower quarter', low)] }
+    levels: [mk('peerHigh', 'Peers’ pricier quarter', high), mk('peerMid', 'Peers’ typical', mid), mk('peerLow', 'Peers’ cheaper quarter', low)] }
 }

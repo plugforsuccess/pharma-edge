@@ -36,6 +36,8 @@ export default function Modal({
   // accent: amber (default) for confirms, red for destructive,
   // green for success. Sets the top-border tint.
   accent = 'amber',
+  // z: stacking class; above the full-screen chart (z-[70]) pass 'z-[80]'.
+  z = 'z-[60]',
 }) {
   useEffect(() => {
     if (!open) return
@@ -67,7 +69,7 @@ export default function Modal({
   // portals for the same reason.
   return createPortal(
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+      className={clsx('fixed inset-0 flex items-center justify-center p-4', z)}
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel}
@@ -79,7 +81,7 @@ export default function Modal({
       />
       <div
         className={clsx(
-          'relative w-full bg-bg-elev border rounded-2xl p-5 space-y-4',
+          'relative w-full max-h-[85vh] overflow-y-auto bg-bg-elev border rounded-2xl p-5 space-y-4',
           accentBorder,
           SIZE_MAP[size] || SIZE_MAP.md,
         )}
