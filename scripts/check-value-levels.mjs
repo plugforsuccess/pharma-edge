@@ -1,5 +1,5 @@
 // npm run valuelevels:check — src/utils/valueLevels.js
-import { changeSinceReport, SINCE, companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, isFinancialFacts, ownRange, shareAbove, peerRow, peerRange, cashPosition, impliedGrowth, VALUE, OWN, PEER } from '../src/utils/valueLevels.js'
+import { changeSinceReport, SINCE, companyFundamentals, applySplits, yearLow, valueLevels, valueRatios, valueChecks, isFinancialFacts, ownRange, shareAbove, peerRow, peerRange, cashPosition, impliedGrowth, sizeGroup, baseRate, VALUE, OWN, PEER } from '../src/utils/valueLevels.js'
 let pass = 0, fail = 0
 const ok = (name, cond) => { if (cond) pass++; else { fail++; console.log('FAIL', name) } }
 const close = (a, b) => Math.abs(a - b) < 1e-9
@@ -220,5 +220,11 @@ ok('a small discontinued piece is not flagged', changeSinceReport(companyFundame
 { const g = impliedGrowth(216); ok('priced for: 216× → ~24% a year flat, ~37% for a 10% return', Math.abs(g.flat - 0.240) < 0.002 && Math.abs(g.withReturn - 0.364) < 0.003) }
 { const g = impliedGrowth(25); ok('priced for: 25× needs no growth for a flat price', Math.abs(g.flat) < 1e-9) }
 ok('priced for: no multiple → nothing', impliedGrowth(null) === null && impliedGrowth(-5) === null)
+{ const rates = { sizes: ['under $100M', '$100M–$1B', '$1B–$10B', '$10B+'], groups: { 'fcf|5|$1B–$10B': { n: 1000, q: Array.from({ length: 101 }, (_, i) => -0.5 + i / 100) } } }
+  ok('size group by free cash flow', sizeGroup(rates, 2e9) === '$1B–$10B' && sizeGroup(rates, 5e7) === 'under $100M' && sizeGroup(rates, 2e10) === '$10B+' && sizeGroup(rates, -1) === null)
+  const r = baseRate(rates, { years: 5, size: '$1B–$10B', growth: 0.24 })
+  ok('base rate: share at or above the bar (uniform −50%…+50% → 26%)', Math.abs(r.share - 0.26) < 0.011 && r.n === 1000)
+  ok('base rate: past both ends', baseRate(rates, { years: 5, size: '$1B–$10B', growth: 0.9 }).share === 0 && baseRate(rates, { years: 5, size: '$1B–$10B', growth: -0.9 }).share === 1)
+  ok('base rate: no group → null', baseRate(rates, { years: 10, size: '$1B–$10B', growth: 0.2 }) === null) }
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

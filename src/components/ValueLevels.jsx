@@ -1,6 +1,7 @@
 import clsx from 'clsx'
 import { Check, Minus, X } from 'lucide-react'
-import { VALUE, valueLevels, valueRatios, valueChecks, shareAbove, changeSinceReport, impliedGrowth } from '../utils/valueLevels'
+import { VALUE, valueLevels, valueRatios, valueChecks, shareAbove, changeSinceReport, impliedGrowth, sizeGroup, baseRate } from '../utils/valueLevels'
+import GROWTH_RATES from '../data/growthBaseRates.json'
 
 // The entry chart's Value levels card (owner, 2026-12-02: "I need to know what
 // these fundamental levels for every stock"): the prices a company's own
@@ -166,9 +167,34 @@ function PeerRange({ peers, r, close }) {
   )
 }
 
+// How often companies of this size cleared that bar, 5 and 10 years (SEC, all filers).
+function BaseRates({ fcf, growth }) {
+  const size = sizeGroup(GROWTH_RATES, fcf)
+  if (!size || growth == null) return null
+  const rows = [5, 10].map((years) => ({ years, r: baseRate(GROWTH_RATES, { metric: 'fcf', years, size, growth }) })).filter((x) => x.r)
+  if (!rows.length) return null
+  const inN = (x) => (x < 0.005 ? 'under 1 in 100' : x > 0.995 ? 'almost all' : `${Math.round(x * 100)} in 100`)
+  const verb = growth >= 0.005 ? `grew cash flow ${g100(growth)}+ a year` : growth <= -0.005 ? `kept cash flow from shrinking more than ${g100(-growth).replace('−', '')} a year` : 'kept cash flow from shrinking'
+  return (
+    <div className="mt-3 rounded-xl bg-white/[0.03] border border-hairline px-3.5 py-3">
+      <div className="text-sm text-fg">How often companies managed it</div>
+      <div className="mt-0.5 text-[12px] text-subtle">Companies with {size} of free cash flow that {verb}:</div>
+      <div className="mt-2 grid grid-cols-2 gap-3">
+        {rows.map(({ years, r }) => (
+          <div key={years}>
+            <div className="text-lg font-semibold font-mono-tab text-amber-300">{inN(r.share)}</div>
+            <div className="text-[11px] text-muted">over {years} years · {r.n.toLocaleString()} cases</div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 text-[11px] text-muted">Past US companies in SEC filings since 2009. Companies that stopped filing before the end — bought out or failed — aren't counted. A base rate for companies like it, not this company's chance.</div>
+    </div>
+  )
+}
+
 // What the price expects: the cash-flow growth today's multiple needs.
 const g100 = (x) => `${x >= 0 ? '' : '−'}${Math.abs(x * 100).toFixed(0)}%`
-function PricedFor({ pfcf }) {
+function PricedFor({ pfcf, fcf }) {
   const g = impliedGrowth(pfcf)
   if (!g) return null
   const line = (x) => (x >= 0.005 ? `grow ${g100(x)} a year` : x <= -0.005 ? `shrink ${g100(-x).replace('−', '')} a year` : 'stay about the same')
@@ -179,7 +205,8 @@ function PricedFor({ pfcf }) {
         Cash flow has to {line(g.flat)} for {g.years} years just to hold this price
       </div>
       <div className="mt-1 text-sm text-subtle">For a 10% a year return: {line(g.withReturn)}.</div>
-      <div className="mt-1 text-[11px] text-muted">Assumes it trades at {g.endMultiple}× cash flow in {g.years} years, a typical multiple for a mature company. Arithmetic, not a forecast.</div>
+      <BaseRates fcf={fcf} growth={g.flat} />
+      <div className="mt-2 text-[11px] text-muted">Assumes it trades at {g.endMultiple}× cash flow in {g.years} years, a typical multiple for a mature company. Arithmetic, not a forecast.</div>
     </div>
   )
 }
@@ -215,7 +242,7 @@ export default function ValueLevels({ f, close, low, own = null, peers = null })
           {r.pb != null && <> · {r.pb.toFixed(2)}× book</>}
         </div>
       </div>
-      <PricedFor pfcf={r.pfcf} />
+      <PricedFor pfcf={r.pfcf} fcf={company ? f.fcf : null} />
       <SinceReport f={f} />
       {levels.length > 0 && (
         <ul className="border-t border-hairline divide-y divide-hairline">

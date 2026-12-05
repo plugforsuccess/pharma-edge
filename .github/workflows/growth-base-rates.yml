@@ -1,0 +1,45 @@
+# Growth base rates for the Value levels card (owner, 2026-12-04). Downloads
+# SEC's bulk companyfacts.zip, computes how often companies grew free cash flow
+# and sales by X% a year over 5 / 10 years (scripts/growth-base-rates.mjs) and
+# commits src/data/growthBaseRates.json to the branch it ran on. Never pushes
+# to main on its own; dispatch to refresh.
+
+name: Growth base rates
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - scripts/growth-base-rates.mjs
+      - .github/workflows/growth-base-rates.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: growth-base-rates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download SEC companyfacts
+        run: curl -sSfL -A "Cash Moves research admin@cashmoves.io" -o /tmp/companyfacts.zip https://www.sec.gov/Archives/edgar/daily-index/xbrl/companyfacts.zip && ls -lh /tmp/companyfacts.zip
+      - run: node scripts/growth-base-rates.mjs /tmp/companyfacts.zip
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- src/data/growthBaseRates.json && git ls-files --error-unmatch src/data/growthBaseRates.json >/dev/null 2>&1; then
+            echo "No change."; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/data/growthBaseRates.json
+          git commit -m "Growth base rates: SEC companyfacts ($(date -u +%Y-%m-%d))"
+          git push
